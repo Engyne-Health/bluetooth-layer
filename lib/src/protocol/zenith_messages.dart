@@ -132,6 +132,27 @@ abstract final class ZenithMessages {
     );
   }
 
+  /// 0x05 notification popup: 2-byte big-endian app-name length, the app name, a 2-byte title length and the
+  /// title (UTF-8; the page does not state the encoding). The page says this is only used on Android; iOS shows
+  /// notifications through ANCS instead. Both strings are truncated to
+  /// [ZenithProtocol.notificationAppNameMax] / [ZenithProtocol.notificationTitleMax] bytes (guesses) on a
+  /// character boundary.
+  static ZenithOutgoing notification(String appName, String title) {
+    final app = zenithUtf8Truncated(appName, ZenithProtocol.notificationAppNameMax);
+    final text = zenithUtf8Truncated(title, ZenithProtocol.notificationTitleMax);
+    return ZenithOutgoing(
+      ZenithProtocol.cmdNotification,
+      Uint8List.fromList([
+        (app.length >> 8) & 0xFF,
+        app.length & 0xFF,
+        ...app,
+        (text.length >> 8) & 0xFF,
+        text.length & 0xFF,
+        ...text,
+      ]),
+    );
+  }
+
   /// 0x02/0x02 dashboard fields: field ID plus IEEE 754 float for left and right (the field table is not in the page).
   static ZenithOutgoing dashboardFields({
     required int leftFieldId,

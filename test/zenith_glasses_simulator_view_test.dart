@@ -155,6 +155,25 @@ void main() {
     await r.finish(tester);
   });
 
+  testWidgets('a notification shows its app name and title, fades near the end and goes after six seconds', (tester) async {
+    bigSurface(tester);
+    final r = ViewRig();
+    r.link();
+    await r.pump(tester);
+    await r.send(ZenithMessages.notification('Engyne', 'Off route'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('zv-notification')), findsOneWidget);
+    expect(find.text('Engyne'), findsOneWidget);
+    expect(find.text('Off route'), findsOneWidget);
+    r.clock = r.clock.add(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('zv-notification')), findsOneWidget);
+    r.clock = r.clock.add(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('zv-notification')), findsNothing);
+    await r.finish(tester);
+  });
+
   testWidgets('an AI reminder shows with its direction arrow, then goes', (tester) async {
     bigSurface(tester);
     final r = ViewRig();

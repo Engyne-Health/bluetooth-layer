@@ -87,7 +87,8 @@
   come from the protocol page; their positions in each mode are invented (a layout the app sets with 0x09 replaces
   them), Minimal's large field and turn banner are a guess at the mode, and the turn icons are generic glyphs. It
   does not show how the real glasses render it. Gauge labels use the activity field names for the same ID (a guessed
-  mapping: the page's dashboard field table is missing).
+  mapping: the page's dashboard field table is missing). The notification popup (0x05) is Android-only per the page;
+  on iOS the glasses would show a normal iOS notification through ANCS instead, which this page cannot show.
 </div>
 
 <script>
@@ -110,6 +111,7 @@ const GUESSED_FIELD_NAMES = {
 };
 function guessedFieldName(id) { return GUESSED_FIELD_NAMES[id] || 'ID ' + id; }
 const POPUP_LIFE = 5000, POPUP_FADE = 1000;
+const NOTIFICATION_LIFE = 6000;
 // The page names the modes twice: Default/Gauge/Minimal when setting (0x01/0x06) and Standard/Dashboard/Focus when
 // reading (0x00/0x07). Both are shown.
 const MODE_NAMES = ['Default', 'Gauge', 'Minimal'];
@@ -372,6 +374,38 @@ function banner(x, y, w, h, text, color, alpha) {
   ctx.restore();
 }
 
+// A notification popup (command 0x05): app name small, title larger, in the Message module. Not a banner: two
+// text sizes and the title may wrap onto a second line.
+function notificationCard(x, y, w, h, app, title, color, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+  ctx.fillStyle = color + '2E';
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const maxW = w - 20;
+  const fit = (t) => { let o = t; while (o.length > 1 && ctx.measureText(o).width > maxW) o = o.slice(0, -2) + '…'; return o; };
+  ctx.font = '600 13px ' + FONT;
+  ctx.fillStyle = C.muted;
+  ctx.fillText(fit(app || ''), x + 10, y + 8);
+  ctx.font = '700 20px ' + FONT;
+  ctx.fillStyle = color;
+  // Wrap the title onto at most two lines on word boundaries.
+  const words = (title || '').split(' ');
+  let line1 = '';
+  let i = 0;
+  while (i < words.length && ctx.measureText((line1 + ' ' + words[i]).trim()).width <= maxW) { line1 = (line1 + ' ' + words[i]).trim(); i++; }
+  if (!line1 && words.length) { line1 = words[0]; i = 1; }
+  const line2 = words.slice(i).join(' ');
+  ctx.fillText(fit(line1), x + 10, y + 28);
+  if (line2) ctx.fillText(fit(line2), x + 10, y + 52);
+  ctx.restore();
+}
+
 function routeMap(s, x, y) {
   ctx.strokeStyle = C.border;
   ctx.strokeRect(x + 0.5, y + 0.5, NAV_W, NAV_H);
@@ -581,6 +615,14 @@ function drawOverlays(s, now) {
     if (p.visible) {
       const arrow = ['', '▲', '▼'][Math.min(Math.max(rem.status, 0), 2)];
       banner(p.x, p.y, 250, 80, ((rem.name || '') + ' ' + (rem.value || '') + ' ' + arrow).trim(), C.accent);
+    }
+  }
+  const note = s.notification;
+  if (note) {
+    const age = now - note.shownAtMs;
+    if (age < NOTIFICATION_LIFE) {
+      const p = placement(s, 0x08);
+      if (p.visible) notificationCard(p.x, p.y, 250, 80, note.appName, note.title, C.warn, age > NOTIFICATION_LIFE - POPUP_FADE ? Math.max((NOTIFICATION_LIFE - age) / POPUP_FADE, 0) : 1);
     }
   }
   const pop = s.popup;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+- **Notification popup (command 0x05):** `ZenithMessages.notification(appName, title)` (UTF-8, 2-byte big-endian
+  lengths, truncated on a character boundary to `ZenithProtocol.notificationAppNameMax` 24 / `notificationTitleMax` 64
+  bytes, both guesses as the page gives no limits) and `ZenithClient.showNotification(appName, title, {minInterval})`
+  (high priority, one per second by default). The page says it is Android only; iOS uses ANCS.
+- The virtual device decodes it into `ZenithVirtualState.notification` (`ZenithVirtualNotification`) with warnings for
+  over-cap and trailing bytes; the web viewer and the Flutter view draw it in the Message module (app name small,
+  title larger, about six seconds).
+- Probe: Commands > Notification popup, and checklist case E5.
+
 ## 0.5.1
 
 - **Probe app: Gauges tab** for finding the dashboard field-ID mapping on real glasses (the page's `0x02/0x02`

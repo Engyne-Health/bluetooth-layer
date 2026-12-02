@@ -46,6 +46,25 @@ class ZenithVirtualPopup {
   int get hashCode => Object.hash(text, shownAt);
 }
 
+/// A notification popup (`0x05`): an app name and a title. The view hides it about six seconds after [shownAt].
+class ZenithVirtualNotification {
+  final String appName;
+  final String title;
+  final DateTime shownAt;
+
+  const ZenithVirtualNotification(this.appName, this.title, this.shownAt);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ZenithVirtualNotification &&
+      other.appName == appName &&
+      other.title == title &&
+      other.shownAt == shownAt;
+
+  @override
+  int get hashCode => Object.hash(appName, title, shownAt);
+}
+
 /// An AI reminder (`0x03/0x0A` or `0x0B`): a field name, a value and an up/down/same indicator (0, 1, 2).
 class ZenithVirtualReminder {
   final String? name;
@@ -149,6 +168,7 @@ class ZenithVirtualState {
   // ---- Popups and reminders --------------------------------------------------------------------------------------
 
   final ZenithVirtualPopup? popup;
+  final ZenithVirtualNotification? notification;
   final ZenithVirtualReminder? aiReminder;
   final ZenithVirtualDashboard? dashboard;
 
@@ -209,6 +229,7 @@ class ZenithVirtualState {
     this.turnIconId,
     this.turnText,
     this.popup,
+    this.notification,
     this.aiReminder,
     this.dashboard,
     this.averageStatus = const [0, 0, 0, 0, 0, 0],
@@ -254,6 +275,7 @@ class ZenithVirtualState {
     Object? turnIconId = _unset,
     Object? turnText = _unset,
     Object? popup = _unset,
+    Object? notification = _unset,
     Object? aiReminder = _unset,
     Object? dashboard = _unset,
     List<int>? averageStatus,
@@ -295,6 +317,7 @@ class ZenithVirtualState {
       turnIconId: pick<int>(turnIconId, this.turnIconId),
       turnText: pick<String>(turnText, this.turnText),
       popup: pick<ZenithVirtualPopup>(popup, this.popup),
+      notification: pick<ZenithVirtualNotification>(notification, this.notification),
       aiReminder: pick<ZenithVirtualReminder>(aiReminder, this.aiReminder),
       dashboard: pick<ZenithVirtualDashboard>(dashboard, this.dashboard),
       averageStatus: averageStatus ?? this.averageStatus,
@@ -337,6 +360,7 @@ class ZenithVirtualState {
     turnIconId,
     turnText,
     popup,
+    notification,
     aiReminder,
     dashboard,
     averageStatus,

@@ -24,6 +24,7 @@ abstract final class _C {
 }
 
 const Duration _popupLife = Duration(seconds: 5);
+const Duration _notificationLife = Duration(seconds: 6);
 const Duration _popupFade = Duration(seconds: 1);
 const List<String> _modeNames = ['Default', 'Gauge', 'Minimal'];
 
@@ -109,6 +110,8 @@ class _LiveState extends State<_Live> {
     if (s.activityState == ZenithActivityState.started) return true;
     final popup = s.popup;
     if (popup != null && now.difference(popup.shownAt) < _popupLife) return true;
+    final note = s.notification;
+    if (note != null && now.difference(note.shownAt) < _notificationLife) return true;
     final reminder = s.aiReminder;
     return reminder != null && now.difference(reminder.shownAt) < _popupLife;
   }
@@ -171,6 +174,8 @@ class _Screen extends StatelessWidget {
     final popupAge = popup == null ? null : now.difference(popup.shownAt);
     final reminder = s.aiReminder;
     final reminderAge = reminder == null ? null : now.difference(reminder.shownAt);
+    final note = s.notification;
+    final noteAge = note == null ? null : now.difference(note.shownAt);
     final batteryLow = s.battery <= 15 && !s.charging;
     return AspectRatio(
       aspectRatio: ZenithProtocol.screenWidth / ZenithProtocol.screenHeight,
@@ -228,6 +233,15 @@ class _Screen extends StatelessWidget {
                           color: _C.accent,
                         ),
                       ),
+                    if (note != null && noteAge! < _notificationLife)
+                      _module(
+                        ZenithModules.message,
+                        _NotificationCard(
+                          key: const ValueKey('zv-notification'),
+                          appName: note.appName,
+                          title: note.title,
+                        ),
+                      ),
                     if (popup != null && popupAge! < _popupLife)
                       _module(
                         ZenithModules.goalAchieved,
@@ -270,6 +284,40 @@ class _Banner extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+/// A notification popup (command 0x05): the app name small, the title larger (up to two lines).
+class _NotificationCard extends StatelessWidget {
+  final String appName;
+  final String title;
+
+  const _NotificationCard({super.key, required this.appName, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: _C.warn.withValues(alpha: 0.18),
+        border: Border.all(color: _C.warn),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(appName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _C.muted, fontSize: 13)),
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: _C.warn, fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+        ],
       ),
     );
   }

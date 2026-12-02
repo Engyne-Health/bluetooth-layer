@@ -67,6 +67,87 @@ void main() {
     expect(device.state.warnings.any((w) => w.contains('CRC')), isTrue);
   });
 
+  group('notification popup (0x05)', () {
+    test('decodes the app name and title into the state and the JSON', () {
+      device.linkUp();
+      device.receive(frame(ZenithMessages.notification('Engyne', 'Off route - turn around')));
+      final n = device.state.notification!;
+      expect(n.appName, 'Engyne');
+      expect(n.title, 'Off route - turn around');
+      expect(n.shownAt, clock);
+      expect(device.state.warnings, isEmpty);
+      expect(device.state.log.last.summary, contains('notification'));
+      final json = jsonDecode(device.stateToJsonString()) as Map<String, Object?>;
+      expect(json['notification'], {
+        'appName': 'Engyne',
+        'title': 'Off route - turn around',
+        'shownAtMs': clock.millisecondsSinceEpoch,
+      });
+    });
+
+    test('a newer notification replaces the older one and UTF-8 survives', () {
+      device.linkUp();
+      device.receive(frame(ZenithMessages.notification('A', 'one')));
+      clock = clock.add(const Duration(seconds: 2));
+      device.receive(frame(ZenithMessages.notification('Å', 'Rute ø æ å ä ö ü')));
+      expect(device.state.notification?.appName, 'Å');
+      expect(device.state.notification?.title, 'Rute ø æ å ä ö ü');
+      expect(device.state.notification?.shownAt, clock);
+    });
+
+    test('over-cap strings are accepted but warned about; trailing bytes are warned about', () {
+      device.linkUp();
+      List<int> raw(String app, String title, [List<int> extra = const []]) {
+        final a = utf8.encode(app);
+        final t = utf8.encode(title);
+        return [0, a.length, ...a, (t.length >> 8) & 0xFF, t.length & 0xFF, ...t, ...extra];
+      }
+
+      device.receive(frame(ZenithOutgoing(ZenithProtocol.cmdNotification, Uint8List.fromList(raw('A' * 30, 'ok')))));
+      expect(device.state.warnings.any((w) => w.contains('app name is 30 bytes')), isTrue);
+      expect(device.state.notification?.appName, 'A' * 30);
+      device.receive(
+        frame(ZenithOutgoing(ZenithProtocol.cmdNotification, Uint8List.fromList(raw('App', 'T' * 90)))),
+      );
+      expect(device.state.warnings.any((w) => w.contains('title is 90 bytes')), isTrue);
+      device.receive(
+        frame(ZenithOutgoing(ZenithProtocol.cmdNotification, Uint8List.fromList(raw('App', 'ok', [1, 2])))),
+      );
+      expect(device.state.warnings.any((w) => w.contains('2 unexpected byte')), isTrue);
+    });
+
+    test('a truncated payload is a malformed-frame warning and changes nothing', () {
+      device.linkUp();
+      // Declares a 9-byte app name but carries 2.
+      device.receive(frame(ZenithOutgoing(ZenithProtocol.cmdNotification, Uint8List.fromList([0, 9, 65, 66]))));
+      expect(device.state.notification, isNull);
+      expect(device.state.warnings.any((w) => w.contains('Malformed')), isTrue);
+    });
+
+    test('invalid UTF-8 is warned about and clearDisplay removes the notification', () {
+      device.linkUp();
+      device.receive(
+        frame(ZenithOutgoing(ZenithProtocol.cmdNotification, Uint8List.fromList([0, 1, 0xC3, 0, 1, 0x41]))),
+      );
+      expect(device.state.warnings.any((w) => w.contains('not valid UTF-8')), isTrue);
+      expect(device.state.notification, isNotNull);
+      device.clearDisplay();
+      expect(device.state.notification, isNull);
+    });
+
+    test('state equality and copyWith cover the notification', () {
+      final a = ZenithVirtualNotification('Engyne', 'Off route', clock);
+      expect(a, ZenithVirtualNotification('Engyne', 'Off route', clock));
+      expect(a == ZenithVirtualNotification('Engyne', 'Other', clock), isFalse);
+      expect(a.hashCode, ZenithVirtualNotification('Engyne', 'Off route', clock).hashCode);
+      final s = const ZenithVirtualState().copyWith(notification: a);
+      expect(s.notification, a);
+      expect(s.copyWith(notification: null).notification, isNull);
+      expect(s.copyWith(brightness: 10).notification, a);
+      expect(s == s.copyWith(notification: null), isFalse);
+    });
+  });
+
   test('applies activity, navigation and popup messages to the state', () {
     device.linkUp();
     device.receive(frame(ZenithMessages.activityProgress(55)));

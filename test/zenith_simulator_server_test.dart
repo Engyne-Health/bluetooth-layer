@@ -133,6 +133,20 @@ void main() {
     await viewer.close();
   });
 
+  test('a notification popup from the app reaches the viewer as state JSON', () async {
+    final viewer = await Peer.connect(server.boundPort, '/ws/viewer');
+    await viewer.next((m) => m['type'] == 'state');
+    final app = await Peer.connect(server.boundPort, '/ws/app');
+    app.write(ZenithMessages.notification('Engyne', 'Off route'));
+    final state = await viewer.next((m) => (m['state'] as Map)['notification'] != null);
+    final n = (state['state'] as Map)['notification'] as Map;
+    expect(n['appName'], 'Engyne');
+    expect(n['title'], 'Off route');
+    expect(n['shownAtMs'], isA<int>());
+    await app.close();
+    await viewer.close();
+  });
+
   test('a remote press from the viewer reaches the app as press then release', () async {
     final app = await Peer.connect(server.boundPort, '/ws/app');
     final viewer = await Peer.connect(server.boundPort, '/ws/viewer');

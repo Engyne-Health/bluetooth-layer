@@ -623,6 +623,51 @@ void main() {
       });
     });
 
+    test('showNotification sends command 0x05 with both strings, ahead of normal traffic', () {
+      fakeAsync((async) {
+        final h = Harness(async);
+        final c = ready(h);
+        c.setProgress(10); // already in flight when the notification is queued
+        c.setActivityTime(ZenithProtocol.activityStarted, 5);
+        c.showNotification('Engyne', 'Off route');
+        h.settle();
+        final n = h.t.sentWith(ZenithProtocol.cmdNotification).single;
+        expect(n.data, [0, 6, ...'Engyne'.codeUnits, 0, 9, ...'Off route'.codeUnits]);
+        final order = h.t.writes.map((w) => w.isEmpty ? 0 : w[3]).toList();
+        expect(order.indexOf(ZenithProtocol.cmdNotification), lessThan(order.lastIndexOf(ZenithProtocol.cmdActivityData)));
+      });
+    });
+
+    test('showNotification is held to one per second by default and a newer one replaces a waiting one', () {
+      fakeAsync((async) {
+        final h = Harness(async);
+        final c = ready(h);
+        c.showNotification('Engyne', 'first');
+        h.settle();
+        c.showNotification('Engyne', 'second');
+        c.showNotification('Engyne', 'third');
+        h.settle(const Duration(milliseconds: 900));
+        expect(h.t.sentWith(ZenithProtocol.cmdNotification).length, 1);
+        h.settle(const Duration(milliseconds: 150));
+        final sent = h.t.sentWith(ZenithProtocol.cmdNotification);
+        expect(sent.length, 2);
+        expect(String.fromCharCodes(sent.last.data), contains('third'));
+        expect(String.fromCharCodes(sent.last.data), isNot(contains('second')));
+      });
+    });
+
+    test('showNotification honours its own minInterval', () {
+      fakeAsync((async) {
+        final h = Harness(async);
+        final c = ready(h);
+        c.showNotification('Engyne', 'a', minInterval: const Duration(milliseconds: 200));
+        h.settle();
+        c.showNotification('Engyne', 'b', minInterval: const Duration(milliseconds: 200));
+        h.settle(const Duration(milliseconds: 250));
+        expect(h.t.sentWith(ZenithProtocol.cmdNotification).length, 2);
+      });
+    });
+
     test('field values use the 500 ms floor', () {
       fakeAsync((async) {
         final h = Harness(async);

@@ -34,6 +34,8 @@ class _CommandsScreenState extends State<CommandsScreen> {
   int activityState = ZenithProtocol.activityStarted;
   late final activitySeconds = _t('125');
   late final popup = _t('50 km reached');
+  late final notifApp = _t('Engyne');
+  late final notifTitle = _t('Off route - turn around');
   late final avgStatus = _t('120120');
   late final dashLeftId = _t('3');
   late final dashLeftValue = _t('25.5');
@@ -72,7 +74,7 @@ class _CommandsScreenState extends State<CommandsScreen> {
       }
     }
     for (final t in [
-      fieldValues, progress, activitySeconds, popup, avgStatus, dashLeftId, dashLeftValue, dashRightId,
+      fieldValues, progress, activitySeconds, popup, notifApp, notifTitle, avgStatus, dashLeftId, dashLeftValue, dashRightId,
       dashRightValue, routePoints, passedCount, passedX, passedY, turnText, positionText, routeText, brightness,
       volume, layoutX, layoutY, aiName, aiValue, rawCommand, rawData,
     ]) {
@@ -202,6 +204,13 @@ class _CommandsScreenState extends State<CommandsScreen> {
               Expanded(child: _field('Goal popup text', popup)),
               const SizedBox(width: 8),
               _btn('Popup', () => c.send(ZenithMessages.goalPopup(popup.text))),
+            ]),
+            Row(children: [
+              Expanded(child: _field('Notification app name', notifApp)),
+              const SizedBox(width: 8),
+              Expanded(flex: 2, child: _field('Notification title', notifTitle)),
+              const SizedBox(width: 8),
+              _btn('Notification popup', () => c.send(ZenithMessages.notification(notifApp.text, notifTitle.text))),
             ]),
             Row(children: [
               Expanded(child: _field('Average status x6 (0/1/2)', avgStatus)),

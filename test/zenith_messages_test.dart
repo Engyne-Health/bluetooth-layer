@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,37 @@ void main() {
       final m = ZenithMessages.goalPopup('50 km');
       expect(m.data, [0x01, 5, ...'50 km'.codeUnits]);
       expect(ZenithMessages.goalPopup('x' * 400).data[1], 255);
+    });
+
+    test('notification is two big-endian length-prefixed UTF-8 strings under command 0x05', () {
+      final m = ZenithMessages.notification('Engyne', 'Off route');
+      expect(m.command, ZenithProtocol.cmdNotification);
+      expect(m.data, [0, 6, ...'Engyne'.codeUnits, 0, 9, ...'Off route'.codeUnits]);
+    });
+
+    test('notification truncates to the caps on a character boundary and keeps UTF-8 intact', () {
+      final long = ZenithMessages.notification('A' * 40, 'T' * 100);
+      final d = ByteData.sublistView(long.data);
+      expect(d.getUint16(0, Endian.big), ZenithProtocol.notificationAppNameMax);
+      final titleAt = 2 + ZenithProtocol.notificationAppNameMax;
+      expect(d.getUint16(titleAt, Endian.big), ZenithProtocol.notificationTitleMax);
+      expect(long.data.length, 2 + 24 + 2 + 64);
+      // 'å' is two bytes: 13 of them (26 bytes) must not be cut to 24 mid-character, nor split the 25th byte.
+      final accents = ZenithMessages.notification('å' * 13, 'ø' * 40);
+      final a = ByteData.sublistView(accents.data);
+      expect(a.getUint16(0, Endian.big), 24); // 12 whole characters
+      expect(utf8.decode(accents.data.sublist(2, 26)), 'å' * 12);
+      expect(a.getUint16(26, Endian.big), 64); // 32 whole characters
+      expect(utf8.decode(accents.data.sublist(28)), 'ø' * 32);
+    });
+
+    test('notification with empty strings is four zero length bytes', () {
+      expect(ZenithMessages.notification('', '').data, [0, 0, 0, 0]);
+    });
+
+    test('an incoming 0x05 frame is parsed as an unknown frame, not a notification', () {
+      final frame = ZenithFrame(version: 4, command: ZenithProtocol.cmdNotification, data: Uint8List.fromList([0, 0, 0, 0]));
+      expect(ZenithMessages.parse(frame), isA<ZenithUnknownFrame>());
     });
 
     test('dashboardFields packs big-endian floats', () {

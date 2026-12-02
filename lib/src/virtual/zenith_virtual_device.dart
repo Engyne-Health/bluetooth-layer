@@ -236,6 +236,7 @@ class ZenithVirtualDevice {
           turnIconId: null,
           turnText: null,
           popup: null,
+          notification: null,
           aiReminder: null,
           dashboard: null,
         ),
@@ -312,8 +313,9 @@ class ZenithVirtualDevice {
         _nav(r);
       case ZenithProtocol.cmdLayout:
         _layout(r);
-      case ZenithProtocol.cmdAccessory:
       case ZenithProtocol.cmdNotification:
+        _notification(r, now);
+      case ZenithProtocol.cmdAccessory:
       case ZenithProtocol.cmdContactLookup:
       case ZenithProtocol.cmdTest:
         _summary = 'command 0x${f.command.toRadixString(16)} (accepted, not simulated)';
@@ -775,6 +777,29 @@ class ZenithVirtualDevice {
 
   void _warn(String message) => _pending.add(message);
 
+  /// 0x05 notification popup: 2-byte app-name length, the name, a 2-byte title length, the title.
+  void _notification(_Reader r, DateTime now) {
+    final appLen = r.u16();
+    if (appLen > ZenithProtocol.notificationAppNameMax) {
+      _warn(
+        'Notification app name is $appLen bytes; the page gives no limit, the library sends at most '
+        '${ZenithProtocol.notificationAppNameMax}',
+      );
+    }
+    final app = _text(r.bytes(appLen), 'notification app name');
+    final titleLen = r.u16();
+    if (titleLen > ZenithProtocol.notificationTitleMax) {
+      _warn(
+        'Notification title is $titleLen bytes; the page gives no limit, the library sends at most '
+        '${ZenithProtocol.notificationTitleMax}',
+      );
+    }
+    final title = _text(r.bytes(titleLen), 'notification title');
+    if (!r.done) _warn('Notification has ${r.remaining} unexpected byte(s) after the title');
+    _summary = 'notification "$app": "$title"';
+    _s = _s.copyWith(notification: ZenithVirtualNotification(app, title, now));
+  }
+
   String _text(Uint8List bytes, String what) {
     try {
       return utf8.decode(bytes);
@@ -860,6 +885,13 @@ class ZenithVirtualDevice {
       'turnIconName': s.turnIconId == null ? null : zenithNavIconName(s.turnIconId!),
       'turnText': s.turnText,
       'popup': s.popup == null ? null : {'text': s.popup!.text, 'shownAtMs': ms(s.popup!.shownAt)},
+      'notification': s.notification == null
+          ? null
+          : {
+              'appName': s.notification!.appName,
+              'title': s.notification!.title,
+              'shownAtMs': ms(s.notification!.shownAt),
+            },
       'aiReminder': s.aiReminder == null
           ? null
           : {

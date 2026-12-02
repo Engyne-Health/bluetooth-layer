@@ -720,6 +720,17 @@ class ZenithClient {
   void showPopup(String text) =>
       send(ZenithMessages.goalPopup(text), key: 'popup', priority: ZenithSendPriority.high);
 
+  /// A notification popup (command 0x05: [appName] small, [title] larger) shown in the glasses' Message module.
+  /// The page says this is Android only (iOS forwards notifications over ANCS instead), so on iOS it may do
+  /// nothing; check on a unit. Held to one per [minInterval] (default 1 s) so a popup cannot be spammed; a newer
+  /// one replaces a waiting one.
+  void showNotification(String appName, String title, {Duration? minInterval}) => send(
+    ZenithMessages.notification(appName, title),
+    key: 'notification',
+    minInterval: minInterval ?? const Duration(seconds: 1),
+    priority: ZenithSendPriority.high,
+  );
+
   /// Start navigation with [points] (already in the 130 x 80 area) and draw the route. Replaces any earlier route.
   void sendRoute(List<ZenithPoint> points) {
     _queue.cancelKey('navPassed');

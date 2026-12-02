@@ -148,6 +148,19 @@ Device and phone under test: ____________________  Firmware (Device tab): ______
 - **Steps:** Start + route, then End. Then End without a route.
 - **Result:** clears the map? ☐ clears the prompt? ☐
 
+### E5. Notification popup, command 0x05 (plan §4 off-route, §9 q14)
+- **Why:** a candidate way to flag an off-route alert more loudly than nav text: a popup with an app name and a
+  title in the Message module. The page says it is **Android only**; iOS shows notifications through ANCS instead.
+- **Steps:** Commands > Notification popup: app name `Engyne`, title `Off route - turn around`, Send. Repeat with
+  `å ø æ ä ö ü é` in the title, with a 70+ character title, with an empty app name, and twice within one second.
+  Run it on an Android phone first, then an iPhone.
+- **Result:** shows? ☐ · how long it stays: ______ · where on the lens / over what: ______ · text encoding ok for
+  å ø æ ä ö ü é? ☐ · long title wraps / is cut at ____ characters · app name shown or ignored? ______ · second popup
+  replaces or queues? ______ · stays in front of navigation? ☐
+- **iPhone:** does the same Send do nothing (expected)? ☐ · does a normal iOS notification (for example a local
+  notification from the Engyne app, or any other app) show on the lens through ANCS instead? ☐ · does iOS need
+  notification access granted to the glasses in Bluetooth settings? ______
+
 ---
 
 ## F. Buttons and layout
@@ -237,5 +250,6 @@ The `0x02/0x02` command sends two (field ID, float) pairs to the left and right 
 | Write chunk size / MTU | |
 | Button events available | |
 | Off-route treatment | |
+| Notification popup (0x05): Android works? iOS ANCS? | |
 | Activation needed in the Cybersight app first? | |
 | Gauge field IDs and float scale (section H) | |

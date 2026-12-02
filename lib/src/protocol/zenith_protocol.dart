@@ -82,6 +82,11 @@ abstract final class ZenithProtocol {
   static const int switchFieldUnitMax = 10;
   static const int switchFieldValueMax = 10;
   static const int fieldValueMax = 10;
+
+  /// Notification popup (0x05) caps. The page gives no limits: these are guesses (plan 9.1), kept small enough for
+  /// the 250 x 80 Message module, and the builder truncates to them on a character boundary.
+  static const int notificationAppNameMax = 24;
+  static const int notificationTitleMax = 64;
   static const int lengthNotDisplayed = 0xFF;
 
   // AI data statuses (normal / fast).
