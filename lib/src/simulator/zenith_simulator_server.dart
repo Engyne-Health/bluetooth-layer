@@ -207,6 +207,12 @@ class ZenithSimulatorServer {
         }
       case 'clear':
         device.clearDisplay();
+      case 'mode':
+        final mode = json['mode'];
+        if (mode is num) _sendToApp(device.changeUiMode(mode.round()));
+      case 'config':
+        final switches = json['remoteSwitchesMode'];
+        if (switches is bool) device.remoteSwitchesMode = switches;
       case 'drop':
         final app = _app;
         if (app != null) {

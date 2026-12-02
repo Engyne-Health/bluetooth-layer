@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0
+
+- **UI modes in the web simulator.** The viewer draws all three modes from `state.uiMode`: 0 Default / Standard (as
+  before), 1 Gauge / Dashboard (Ride 1 and 2, the info bar, navigation and the Left/Right Gauge modules showing the
+  `0x02/0x02` dashboard fields, or `--`), 2 Minimal / Focus (one large field, the info bar and the next turn as a
+  banner). Per-mode positions are invented; a layout the app sets with `0x09` for the active mode replaces them. A mode
+  badge and buttons let you change the mode on the glasses side (click a mode name).
+- **`ZenithVirtualDevice.remoteSwitchesMode`** (default `false`; also a `ZenithVirtualGlasses` constructor option and
+  property): when on, a RIGHT remote press also cycles the unit's own UI mode 0 -> 1 -> 2 -> 0. The app still gets the
+  button event, then a UI-mode info frame (`0x00`, type `0x07`), because the page says the device proactively sends
+  info when it changes. The left button never switches mode. The option survives `reset()`.
+- **`changeUiMode(mode)`** on `ZenithVirtualDevice` and `ZenithVirtualGlasses`: change the mode on the unit itself;
+  an open link is told. Nothing is sent when the mode does not change.
+- **Viewer messages:** `{"type":"mode","mode":0|1|2}` and `{"type":"config","remoteSwitchesMode":bool}`; the state JSON
+  has a new `remoteSwitchesMode` field. The viewer has a checkbox 'Right remote also switches mode on the glasses
+  (firmware)'.
+
 ## 0.4.1
 
 - **Rate-floor margin:** `ZenithSendQueue.rateMargin` (default 50 ms, `ZenithClientOptions.rateMargin`) is added to every rate

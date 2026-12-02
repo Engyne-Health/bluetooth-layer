@@ -75,6 +75,21 @@ class ZenithVirtualDevice {
   /// Called with the new state after every change.
   void Function(ZenithVirtualState state)? onChanged;
 
+  bool _remoteSwitchesMode;
+
+  /// Whether a RIGHT remote press also cycles the unit's own UI mode (0 -> 1 -> 2 -> 0), as the firmware might: the
+  /// app still gets the button event, and the unit pushes the new UI mode (`0x00` info type `0x07`) because the page
+  /// says the device proactively sends info when it changes. Off by default (the page does not say what the remote's
+  /// buttons do on the glasses; settle it on a unit with the probe). It is a unit option, not display state, so
+  /// [reset] keeps it.
+  bool get remoteSwitchesMode => _remoteSwitchesMode;
+
+  set remoteSwitchesMode(bool value) {
+    if (_remoteSwitchesMode == value) return;
+    _remoteSwitchesMode = value;
+    onChanged?.call(_state);
+  }
+
   // Working state while one frame is handled (see [_handleFrame]) and the chunks produced meanwhile.
   ZenithVirtualState _s = const ZenithVirtualState();
   List<String> _pending = [];
@@ -83,7 +98,9 @@ class ZenithVirtualDevice {
   String _summary = '';
 
   /// [now] is the clock used for rate checks, timestamps and the viewer (inject one in tests).
-  ZenithVirtualDevice({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  ZenithVirtualDevice({DateTime Function()? now, bool remoteSwitchesMode = false})
+    : _now = now ?? DateTime.now,
+      _remoteSwitchesMode = remoteSwitchesMode;
 
   /// What the unit shows and has been told.
   ZenithVirtualState get state => _state;
@@ -161,7 +178,25 @@ class ZenithVirtualDevice {
         ? ZenithProtocol.deviceLeftPressed
         : ZenithProtocol.deviceRightPressed;
     _deliver(_frame(ZenithProtocol.cmdVirtualButton, [ZenithProtocol.buttonFromDevice, pressed ? base : base + 1]));
+    if (_remoteSwitchesMode && pressed && button == ZenithRemoteButton.right) {
+      _changeUiMode((_state.uiMode + 1) % 3, 'right remote button');
+    }
     return _takeOut();
+  }
+
+  /// The UI mode is changed on the unit itself (0 Default/Standard, 1 Gauge/Dashboard, 2 Minimal/Focus), not by the
+  /// app: the state changes and an open link is told with the `0x00` info reply for type `0x07`. Returns the chunks
+  /// to push to the app (empty when no link is open or the mode is already [mode]).
+  List<Uint8List> changeUiMode(int mode) {
+    _out = [];
+    _changeUiMode(mode.clamp(0, 2), 'the viewer');
+    return _takeOut();
+  }
+
+  void _changeUiMode(int mode, String cause) {
+    if (_state.uiMode == mode) return;
+    _update((s) => _withLog(s.copyWith(uiMode: mode), ZenithVirtualDirection.note, '', 'UI mode changed on the glasses to $mode ($cause)'));
+    _deliver(_frame(ZenithProtocol.cmdGetDeviceInfo, [ZenithProtocol.infoUiMode, mode]));
   }
 
   /// A full press and release in one go (the two events back to back).
@@ -846,6 +881,7 @@ class ZenithVirtualDevice {
       'brightness': s.brightness,
       'volume': s.volume,
       'uiMode': s.uiMode,
+      'remoteSwitchesMode': _remoteSwitchesMode,
       'displayStatusBits': s.displayStatusBits,
       'battery': s.battery,
       'charging': s.charging,

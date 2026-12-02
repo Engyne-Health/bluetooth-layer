@@ -81,8 +81,9 @@ final transport = ZenithSimulatorTransport(uri: ZenithSimulatorTransport.uriFor(
 final client = ZenithClient(transport: transport);
 ```
 
-The page shows the 640 x 480 display, remote buttons, battery, drop-link and clear controls, the spec-rule warnings and
-the raw TX/RX frames. The pure-Dart pieces (`ZenithVirtualDevice`, `ZenithSimulatorServer`) are in
+The page shows the 640 x 480 display in the active UI mode (Default, Gauge or Minimal; click a mode name to change it on
+the glasses), remote buttons, an option for a right press to also switch the mode as the firmware might, battery,
+drop-link and clear controls, the spec-rule warnings and the raw TX/RX frames. The pure-Dart pieces (`ZenithVirtualDevice`, `ZenithSimulatorServer`) are in
 `package:zenith_sdk/zenith_sdk_core.dart`.
 
 It proves the app uses the protocol correctly, not how the real glasses draw it. Read `docs/virtual-glasses.md`.

@@ -861,6 +861,45 @@ void main() {
     });
   });
 
+  group('UI modes on the in-process glasses', () {
+    List<ZenithIncoming> parsed(Rig r) => r.replies.map(ZenithMessages.parse).toList();
+
+    test('changeUiMode pushes the UI-mode info frame to the client and updates the state', () {
+      fakeAsync((async) {
+        final r = Rig(async)..link();
+        r.glasses.changeUiMode(2);
+        r.tick();
+        expect(r.s.uiMode, 2);
+        expect(parsed(r).whereType<ZenithUiModeInfo>().single.mode, 2);
+      });
+    });
+
+    test('with remoteSwitchesMode a right remote press reaches client.buttons and switches the mode', () {
+      fakeAsync((async) {
+        final r = Rig(async)..link();
+        expect(r.glasses.remoteSwitchesMode, isFalse);
+        r.glasses.remoteSwitchesMode = true;
+        r.glasses.pressRemote(ZenithRemoteButton.right);
+        r.tick(const Duration(milliseconds: 200));
+        expect(r.s.uiMode, 1);
+        final frames = parsed(r);
+        expect(frames.whereType<ZenithButtonEvent>(), hasLength(2));
+        expect(frames.whereType<ZenithUiModeInfo>().single.mode, 1);
+      });
+    });
+
+    test('the constructor option and changeUiMode after dispose', () {
+      fakeAsync((async) {
+        final g = ZenithVirtualGlasses(remoteSwitchesMode: true);
+        expect(g.remoteSwitchesMode, isTrue);
+        unawaited(g.dispose());
+        async.flushMicrotasks();
+        g.changeUiMode(1);
+        expect(g.state.value.uiMode, 0);
+      });
+    });
+  });
+
   group('state value type', () {
     test('equal states compare equal, copyWith clears and keeps nullable fields, and hashes agree', () {
       const a = ZenithVirtualState();

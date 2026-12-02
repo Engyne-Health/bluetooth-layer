@@ -29,6 +29,10 @@
     box-shadow: 0 0 40px rgba(0,0,0,0.6);
   }
   canvas { display: block; }
+  #controls2 { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; width: 640px; }
+  #modes { display: inline-flex; gap: 6px; }
+  #modes button.active { background: #1d3a4d; border-color: #4FC3F7; color: #EAF2F8; }
+  #modes-label { font-size: 12px; color: #aaa; }
   #controls { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; width: 640px; }
   button {
     padding: 8px 14px; font-size: 13px; font-weight: 600; color: #ccc; background: #222;
@@ -70,12 +74,19 @@
     <span id="battery-val">80</span>%</label>
   <label><input id="charging" type="checkbox" /> Charging</label>
 </div>
+<div id="controls2">
+  <span id="modes-label">UI mode (change it on the glasses):</span>
+  <span id="modes"></span>
+  <label><input id="remote-mode" type="checkbox" /> Right remote also switches mode on the glasses (firmware)</label>
+</div>
 <div id="stats"></div>
 <div id="warnings"></div>
 <div id="log"></div>
 <div id="note">
-  Draws what the app sent into a 640 x 480 Default-mode layout. Module sizes come from the protocol page; their
-  positions are invented, and the turn icons are generic glyphs. It does not show how the real glasses render it.
+  Draws what the app sent into a 640 x 480 layout for the active UI mode (Default, Gauge or Minimal). Module sizes
+  come from the protocol page; their positions in each mode are invented (a layout the app sets with 0x09 replaces
+  them), Minimal's large field and turn banner are a guess at the mode, and the turn icons are generic glyphs. It
+  does not show how the real glasses render it.
 </div>
 
 <script>
@@ -89,7 +100,19 @@ const MODULES = {
 };
 const NAV_W = 130, NAV_H = 80;
 const POPUP_LIFE = 5000, POPUP_FADE = 1000;
+// The page names the modes twice: Default/Gauge/Minimal when setting (0x01/0x06) and Standard/Dashboard/Focus when
+// reading (0x00/0x07). Both are shown.
 const MODE_NAMES = ['Default', 'Gauge', 'Minimal'];
+const MODE_ALT_NAMES = ['Standard', 'Dashboard', 'Focus'];
+const hide = { visible: false, x: 0, y: 0 };
+// Where modules sit per mode when the app has not set a layout (invented; mode 0 uses the server's defaults).
+const MODE_DEFAULTS = {
+  1: { 0x03: hide, 0x04: hide },
+  2: {
+    0x01: { visible: true, x: 16, y: 40 }, 0x02: hide, 0x03: hide, 0x04: hide, 0x0E: hide, 0x0F: hide,
+    0x10: hide, 0x11: hide, 0x09: { visible: true, x: 16, y: 300 },
+  },
+};
 const C = {
   screen: '#05080A', slot: '#101A22', border: '#2B3A47', text: '#EAF2F8', muted: '#8FA3B3',
   route: '#6F8296', passed: '#3DDC84', accent: '#4FC3F7', warn: '#FFB74D', bad: '#FF6B6B',
@@ -150,6 +173,22 @@ function sendBattery() {
 batteryEl.oninput = sendBattery;
 chargingEl.onchange = sendBattery;
 
+const modesEl = document.getElementById('modes');
+function renderModes(active) {
+  if (modesEl.children.length !== 3) {
+    modesEl.replaceChildren();
+    MODE_NAMES.forEach((name, i) => {
+      const b = document.createElement('button');
+      b.textContent = i + ' ' + name + ' / ' + MODE_ALT_NAMES[i];
+      b.onclick = () => send({ type: 'mode', mode: i });
+      modesEl.appendChild(b);
+    });
+  }
+  Array.from(modesEl.children).forEach((b, i) => b.classList.toggle('active', i === active));
+}
+document.getElementById('remote-mode').onchange = (ev) =>
+  send({ type: 'config', remoteSwitchesMode: ev.target.checked });
+
 // ---- Panels: caption, stats, warnings, log ---------------------------------------------------------------------
 function two(n) { return String(n).padStart(2, '0'); }
 function stamp(ms) {
@@ -161,8 +200,12 @@ function renderPanels() {
   if (!s) return;
   const mode = Math.min(Math.max(s.uiMode, 0), 2);
   document.getElementById('caption').textContent =
-    'UI mode ' + MODE_NAMES[mode] + ' (' + mode + ')' + (mode === 0 ? '' : ' - this view draws the Default layout; Gauge shows the dashboard fields') +
-    '  -  brightness ' + s.brightness + '%  -  battery ' + s.battery + '%' + (s.charging ? ' charging' : '');
+    'UI mode ' + mode + ': ' + MODE_NAMES[mode] + ' / ' + MODE_ALT_NAMES[mode] +
+    '  -  brightness ' + s.brightness + '%  -  battery ' + s.battery + '%' + (s.charging ? ' charging' : '') +
+    '  -  display elements 0x' + Number(s.displayStatusBits).toString(16);
+  renderModes(mode);
+  const remoteMode = document.getElementById('remote-mode');
+  if (document.activeElement !== remoteMode) remoteMode.checked = s.remoteSwitchesMode === true;
   if (document.activeElement !== batteryEl) {
     batteryEl.value = s.battery;
     document.getElementById('battery-val').textContent = s.battery;
@@ -204,9 +247,11 @@ const ctx = canvas.getContext('2d');
 const FONT = '-apple-system, Segoe UI, sans-serif';
 
 function placement(s, id) {
-  const mode = String(Math.min(Math.max(s.uiMode, 0), 2));
-  const over = s.layout[mode] && s.layout[mode][String(id)];
-  return over || s.layoutDefaults[String(id)] || { visible: false, x: 0, y: 0 };
+  const mode = Math.min(Math.max(s.uiMode, 0), 2);
+  const over = s.layout[String(mode)] && s.layout[String(mode)][String(id)];
+  if (over) return over; // the app's 0x09 layout for the active mode wins
+  const modeDefault = MODE_DEFAULTS[mode] && MODE_DEFAULTS[mode][id];
+  return modeDefault || s.layoutDefaults[String(id)] || { visible: false, x: 0, y: 0 };
 }
 function box(x, y, w, h, stroke, fill) {
   ctx.fillStyle = fill || C.slot;
@@ -400,9 +445,47 @@ function gauge(id, value, p, moduleId) {
   const [w, h] = MODULES[moduleId];
   box(p.x, p.y, w, h);
   ctx.textAlign = 'center';
-  fitText('field ' + id, p.x + w / 2, p.y + 38, w - 12, 16, '400', C.text);
-  fitText(Number(value).toFixed(1), p.x + w / 2, p.y + 62, w - 12, 16, '400', C.text);
+  const none = id == null;
+  fitText(none ? 'no field' : 'field ' + id, p.x + w / 2, p.y + 38, w - 12, 16, '400', C.muted);
+  fitText(none ? '--' : Number(value).toFixed(1), p.x + w / 2, p.y + 66, w - 12, 28, '700', C.text);
   ctx.textAlign = 'left';
+}
+
+// Minimal mode: the first field, large (a guess at the mode: the real glasses decide how Minimal looks).
+function bigField(s, p) {
+  const W = 285, H = 115;
+  box(p.x, p.y, W, H);
+  let f = { name: '', unit: '', value: '' };
+  if (s.switchFields.length) f = s.switchFields[0];
+  else if (s.fieldValues.length) f = { name: 'F1', unit: '', value: s.fieldValues[0] || '' };
+  fitText(f.name, p.x + 10, p.y + 24, W - 20, 20, '400', C.muted);
+  const shown = f.value === '' ? '--' : f.value;
+  const vw = fitText(shown, p.x + 10, p.y + H - 14, W - 20 - (f.unit ? 70 : 0), 72, '700', C.text);
+  if (f.unit) fitText(f.unit, p.x + 18 + vw, p.y + H - 14, Math.max(W - 28 - vw, 10), 20, '400', C.muted);
+}
+
+// Minimal mode: the next turn as one banner (arrow + text).
+function bigTurn(s, p) {
+  if (s.turnIconId == null && !s.turnText) return;
+  const W = 400, H = 72;
+  box(p.x, p.y, W, H);
+  const name = s.turnIconName && s.turnIconName.indexOf('unknown') !== 0 ? s.turnIconName : null;
+  const g = glyphFor(name);
+  ctx.save();
+  ctx.translate(p.x + 36, p.y + H / 2);
+  ctx.rotate(g.deg * Math.PI / 180);
+  ctx.font = '44px ' + FONT;
+  ctx.fillStyle = C.text;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(g.ch, 0, 0);
+  ctx.restore();
+  ctx.textAlign = 'left';
+  if (s.turnText) {
+    ctx.font = '700 16px ' + FONT;
+    let ty = p.y + 28;
+    wrapLines(s.turnText, W - 90, 2).forEach((line) => { fitText(line, p.x + 76, ty, W - 90, 16, '700', C.text); ty += 22; });
+  }
 }
 
 function draw() {
@@ -424,13 +507,48 @@ function draw() {
     return;
   }
   const now = nowMs();
+  const mode = Math.min(Math.max(s.uiMode, 0), 2);
   // Brightness dims the whole unit (never fully dark, so the page stays readable).
   ctx.save();
   ctx.globalAlpha = Math.min(Math.max(0.25 + 0.75 * s.brightness / 100, 0.25), 1);
   ctx.textAlign = 'left';
+  if (mode === 2) drawMinimal(s, now); else drawStandard(s, now, mode === 1);
+  drawOverlays(s, now);
+  ctx.fillStyle = C.muted;
+  ctx.font = '11px ' + FONT;
+  ctx.textAlign = 'right';
+  ctx.fillText('mode ' + mode + ' - ' + MODE_NAMES[mode] + ' / ' + MODE_ALT_NAMES[mode], 628, 472);
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
+
+// Default (0) and Gauge (1): the ride fields, info bar, indicator bar, navigation; Gauge adds the two dashboard gauges
+// and (by invented default) hides Ride 3 and 4.
+function drawStandard(s, now, withGauges) {
   for (let i = 0; i < 4; i++) { const p = placement(s, 0x01 + i); if (p.visible) rideSlot(s, i, p); }
   { const p = placement(s, 0x05); if (p.visible) infoBar(s, now, p); }
   { const p = placement(s, 0x07); if (p.visible) indicatorBar(s, p); }
+  { const p = placement(s, 0x0F); if (p.visible) navModule(s, p); }
+  { const p = placement(s, 0x09); if (p.visible) directionPrompt(s, p); }
+  if (withGauges) {
+    const d = s.dashboard;
+    const l = placement(s, 0x10);
+    if (l.visible) gauge(d ? d.leftFieldId : null, d ? d.leftValue : 0, l, 0x10);
+    const r = placement(s, 0x11);
+    if (r.visible) gauge(d ? d.rightFieldId : null, d ? d.rightValue : 0, r, 0x11);
+  }
+}
+
+// Minimal (2): one large field, the info bar, the indicator bar and the next turn.
+function drawMinimal(s, now) {
+  { const p = placement(s, 0x01); if (p.visible) bigField(s, p); }
+  { const p = placement(s, 0x05); if (p.visible) infoBar(s, now, p); }
+  { const p = placement(s, 0x07); if (p.visible) indicatorBar(s, p); }
+  { const p = placement(s, 0x09); if (p.visible) bigTurn(s, p); }
+}
+
+// Shown in every mode: pause marker, low battery, AI reminder and goal popup.
+function drawOverlays(s, now) {
   if (s.activityState === 'paused') {
     const p = placement(s, 0x0D);
     if (p.visible) {
@@ -446,12 +564,6 @@ function draw() {
   if (s.battery <= 15 && !s.charging) {
     const p = placement(s, 0x00);
     if (p.visible) banner(p.x, p.y, 188, 24, 'LOW BATTERY', C.bad);
-  }
-  { const p = placement(s, 0x0F); if (p.visible) navModule(s, p); }
-  { const p = placement(s, 0x09); if (p.visible) directionPrompt(s, p); }
-  if (s.uiMode === 1 && s.dashboard) {
-    const l = placement(s, 0x10); if (l.visible) gauge(s.dashboard.leftFieldId, s.dashboard.leftValue, l, 0x10);
-    const r = placement(s, 0x11); if (r.visible) gauge(s.dashboard.rightFieldId, s.dashboard.rightValue, r, 0x11);
   }
   const rem = s.aiReminder;
   if (rem && now - rem.shownAtMs < POPUP_LIFE) {
@@ -469,7 +581,6 @@ function draw() {
       if (p.visible) banner(p.x, p.y, 400, 38, pop.text, C.passed, age > POPUP_LIFE - POPUP_FADE ? Math.max((POPUP_LIFE - age) / POPUP_FADE, 0) : 1);
     }
   }
-  ctx.restore();
 }
 
 // Redraw a few times a second so the clock ticks and popups fade between server pushes.

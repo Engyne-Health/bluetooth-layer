@@ -216,6 +216,81 @@ void main() {
     await _until(() => server.viewerCount == 0);
     expect(lines.any((l) => l.startsWith('Viewer disconnected')), isTrue);
   });
+
+  group('UI modes from the viewer', () {
+    test('the app setting the UI mode shows up in the viewer straight away', () async {
+      final app = await Peer.connect(server.boundPort, '/ws/app');
+      final viewer = await Peer.connect(server.boundPort, '/ws/viewer');
+      await _until(() => server.viewerCount == 1 && server.appConnected);
+      app.write(ZenithMessages.setUiMode(1));
+      final state = await viewer.next((m) => (m['state'] as Map)['uiMode'] == 1);
+      expect((state['state'] as Map)['uiMode'], 1);
+      app.write(ZenithMessages.setDisplayStatus(0x18));
+      await viewer.next((m) => (m['state'] as Map)['displayStatusBits'] == 0x18);
+      app.write(ZenithMessages.layoutSetModules(1, [const ZenithModulePlacement(0x03, true, 200, 60)]));
+      final layout = await viewer.next((m) => (((m['state'] as Map)['layout'] as Map)['1'] as Map?)?['3'] != null);
+      expect((((layout['state'] as Map)['layout'] as Map)['1'] as Map)['3'], {'visible': true, 'x': 200, 'y': 60});
+      await app.close();
+      await viewer.close();
+    });
+
+    test('with the checkbox on, a right press gives the app the button event AND the new UI mode', () async {
+      final app = await Peer.connect(server.boundPort, '/ws/app');
+      final viewer = await Peer.connect(server.boundPort, '/ws/viewer');
+      await _until(() => server.viewerCount == 1 && server.appConnected);
+      viewer.send({'type': 'config', 'remoteSwitchesMode': true});
+      final configured = await viewer.next((m) => (m['state'] as Map)['remoteSwitchesMode'] == true);
+      expect((configured['state'] as Map)['remoteSwitchesMode'], isTrue);
+      viewer.send({'type': 'remote', 'button': 'right'});
+      final parsed = (await app.frames(3)).map(ZenithMessages.parse).toList();
+      expect(parsed[0], isA<ZenithButtonEvent>().having((e) => e.pressed, 'pressed', isTrue));
+      expect(parsed[1], isA<ZenithUiModeInfo>().having((e) => e.mode, 'mode', 1));
+      expect(parsed[2], isA<ZenithButtonEvent>().having((e) => e.pressed, 'pressed', isFalse));
+      final state = await viewer.next((m) => (m['state'] as Map)['uiMode'] == 1);
+      expect((state['state'] as Map)['uiMode'], 1);
+      await app.close();
+      await viewer.close();
+    });
+
+    test('with the checkbox off, a right press gives the app only the button events', () async {
+      final app = await Peer.connect(server.boundPort, '/ws/app');
+      final viewer = await Peer.connect(server.boundPort, '/ws/viewer');
+      await _until(() => server.viewerCount == 1 && server.appConnected);
+      viewer.send({'type': 'config', 'remoteSwitchesMode': true});
+      await viewer.next((m) => (m['state'] as Map)['remoteSwitchesMode'] == true);
+      viewer.send({'type': 'config', 'remoteSwitchesMode': false});
+      await viewer.next((m) => (m['state'] as Map)['remoteSwitchesMode'] == false);
+      viewer.send({'type': 'remote', 'button': 'right'});
+      final events = (await app.frames(2)).map(ZenithMessages.parse).toList();
+      expect(events, everyElement(isA<ZenithButtonEvent>()));
+      // Nothing else was pushed: asking for the UI mode still says 0.
+      app.write(ZenithMessages.getDeviceInfo(ZenithProtocol.infoUiMode));
+      final reply = ZenithMessages.parse((await app.frames(1)).single);
+      expect(reply, isA<ZenithUiModeInfo>().having((e) => e.mode, 'mode', 0));
+      await app.close();
+      await viewer.close();
+    });
+
+    test('clicking a mode name in the viewer changes the unit and tells the app', () async {
+      final app = await Peer.connect(server.boundPort, '/ws/app');
+      final viewer = await Peer.connect(server.boundPort, '/ws/viewer');
+      await _until(() => server.viewerCount == 1 && server.appConnected);
+      viewer.send({'type': 'mode', 'mode': 2});
+      final info = ZenithMessages.parse((await app.frames(1)).single);
+      expect(info, isA<ZenithUiModeInfo>().having((e) => e.mode, 'mode', 2));
+      final state = await viewer.next((m) => (m['state'] as Map)['uiMode'] == 2);
+      expect((state['state'] as Map)['uiMode'], 2);
+      // The same mode again, a non-number and a non-bool config are ignored.
+      viewer.send({'type': 'mode', 'mode': 2});
+      viewer.send({'type': 'mode', 'mode': 'x'});
+      viewer.send({'type': 'config', 'remoteSwitchesMode': 'yes'});
+      viewer.send({'type': 'mode', 'mode': 0});
+      final next = ZenithMessages.parse((await app.frames(1)).single);
+      expect(next, isA<ZenithUiModeInfo>().having((e) => e.mode, 'mode', 0), reason: 'only the real change was sent');
+      await app.close();
+      await viewer.close();
+    });
+  });
 }
 
 Future<void> _until(bool Function() condition, {Duration timeout = const Duration(seconds: 5)}) async {

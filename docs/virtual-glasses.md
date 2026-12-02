@@ -34,13 +34,22 @@ This is the one to use when developing Engyne itself: it works exactly like Acti
 4. Connect and run as normal. The page shows what the app sends; its buttons act on the unit: **Left / Right remote**
    (press and release sent to the app), **battery slider and charging**, **Drop link** (the app sees the glasses leave
    range and its reconnect logic kicks in), **Clear display**. A badge shows whether an app is connected.
+   The **UI mode** buttons (`0 Default / Standard`, `1 Gauge / Dashboard`, `2 Minimal / Focus`) change the mode on
+   the glasses side, and the app is told with a UI-mode info frame. The checkbox **Right remote also switches mode on
+   the glasses (firmware)** makes a right press cycle the mode as well as sending the button event, so you can
+   develop the app against a firmware that does that (the page does not say whether the real one does: settle it
+   with the probe). The viewer draws each mode: Default as before, Gauge with the two dashboard gauges and Ride 1
+   and 2, Minimal with one large field and the next turn. Positions are invented; a `0x09` layout the app sets for
+   the active mode wins.
 
 Server details: `GET /` serves the page; `/ws/app` is the app (one at a time; a new connection replaces the old and
 resets the unit to power-on state); `/ws/viewer` is any number of browser tabs, sent
 `{"type":"state","appConnected":bool,"state":{...}}` after every change. The app sends
 `{"type":"write","hex":"..."}` and receives `{"type":"notify","hex":"..."}` (the notify chunks, at most 17 bytes
 each). The viewer sends `{"type":"remote","button":"left"|"right"}`,
-`{"type":"battery","percent":n,"charging":b}`, `{"type":"clear"}` and `{"type":"drop"}`. The server does no
+`{"type":"battery","percent":n,"charging":b}`, `{"type":"clear"}`, `{"type":"drop"}`,
+`{"type":"mode","mode":0|1|2}` (change the UI mode on the glasses) and
+`{"type":"config","remoteSwitchesMode":bool}`. The server does no
 interpretation itself: it hosts and relays, and `ZenithVirtualDevice` does the rest. If the server is not running,
 `connect` fails with "Start it: dart run tool/zenith_simulator/server.dart".
 
@@ -142,6 +151,8 @@ Treat a clean virtual run as "the data is right", never as "it will look right o
 | `state` | `ValueListenable<ZenithVirtualState>`: everything shown or told, counters, warnings (<= 100), frame log (<= 200) |
 | `pressRemote(button, {hold})` | remote button press now, release after `hold` (default 80 ms) |
 | `setBattery(percent, {charging})` | change the battery; pushed to an open link |
+| `changeUiMode(mode)` | change the UI mode on the unit (0 Default/Standard, 1 Gauge/Dashboard, 2 Minimal/Focus); pushed to an open link |
+| `remoteSwitchesMode` | property (also a constructor option): a right remote press also cycles the UI mode, after the button event |
 | `setConnected(bool)` | out of range / back; drops an open link, makes connects fail while false |
 | `clearDisplay()` | blank the picture, keep settings, counters and log |
 | `now()` | the unit's clock (the injected one, or the system clock) |

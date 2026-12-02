@@ -59,7 +59,8 @@ class ZenithVirtualGlasses implements ZenithTransport {
     this.name = 'C01 (virtual)',
     this.replyDelay,
     DateTime Function()? now,
-  }) : _device = ZenithVirtualDevice(now: now) {
+    bool remoteSwitchesMode = false,
+  }) : _device = ZenithVirtualDevice(now: now, remoteSwitchesMode: remoteSwitchesMode) {
     _device.onChanged = (s) {
       if (!_disposed) _notifier.value = s;
     };
@@ -74,6 +75,11 @@ class ZenithVirtualGlasses implements ZenithTransport {
   /// The unit's clock (the injected one, or the system clock).
   DateTime now() => _device.now();
 
+  /// Whether a right remote press also cycles the unit's own UI mode (see `ZenithVirtualDevice.remoteSwitchesMode`).
+  bool get remoteSwitchesMode => _device.remoteSwitchesMode;
+
+  set remoteSwitchesMode(bool value) => _device.remoteSwitchesMode = value;
+
   // ---- Controls (what a person does to the unit) -------------------------------------------------------------------
 
   /// Press and release a button on the handlebar remote: sends `0x06/0x01` pressed now and released after [hold].
@@ -82,6 +88,13 @@ class ZenithVirtualGlasses implements ZenithTransport {
     if (_disposed || _link == null) return;
     _push(_device.remoteEvent(button, pressed: true));
     _later(hold, () => _push(_device.remoteEvent(button, pressed: false)));
+  }
+
+  /// Change the UI mode on the unit itself (0 Default/Standard, 1 Gauge/Dashboard, 2 Minimal/Focus), as a person or
+  /// the firmware would; an open link is told with the UI-mode info frame.
+  void changeUiMode(int mode) {
+    if (_disposed) return;
+    _push(_device.changeUiMode(mode));
   }
 
   /// Change the battery reading (1 to 100); an open link is told, as a real unit pushes changes unasked.

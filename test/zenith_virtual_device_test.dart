@@ -200,4 +200,111 @@ void main() {
     expect(json['turnIconName'], isNull);
     expect(json['lastPassed'], isNull);
   });
+
+  group('UI modes and the remote', () {
+    ZenithUiModeInfo? modeIn(List<ZenithFrame> fs) =>
+        fs.map(ZenithMessages.parse).whereType<ZenithUiModeInfo>().firstOrNull;
+
+    test('the app setting the UI mode (0x01/0x06) updates the state and is not echoed', () {
+      device.linkUp();
+      final chunks = device.receive(frame(ZenithMessages.setUiMode(1)));
+      expect(chunks, isEmpty);
+      expect(device.state.uiMode, 1);
+      expect(changes.last.uiMode, 1);
+      // The builder clamps, so write the out-of-range value by hand.
+      device.receive(
+        ZenithFrame.encode(
+          command: ZenithProtocol.cmdSetDeviceInfo,
+          data: Uint8List.fromList([ZenithProtocol.setUiMode, 9]),
+        ),
+      );
+      expect(device.state.uiMode, 2, reason: 'clamped to the last mode');
+      expect(device.state.warnings.any((w) => w.contains('outside 0 to 2')), isTrue);
+    });
+
+    test('with remoteSwitchesMode off a right press only sends the button events', () {
+      device.linkUp();
+      expect(device.remoteSwitchesMode, isFalse);
+      final events = frames([
+        ...device.remoteEvent(ZenithRemoteButton.right, pressed: true),
+        ...device.remoteEvent(ZenithRemoteButton.right, pressed: false),
+      ]).map(ZenithMessages.parse).toList();
+      expect(events, everyElement(isA<ZenithButtonEvent>()));
+      expect(device.state.uiMode, 0);
+    });
+
+    test('with remoteSwitchesMode on a right press sends the button event then the new UI mode, cycling 0-1-2-0', () {
+      device.linkUp();
+      device.remoteSwitchesMode = true;
+      final seen = <int>[];
+      for (var i = 0; i < 4; i++) {
+        final press = frames(device.remoteEvent(ZenithRemoteButton.right, pressed: true)).map(ZenithMessages.parse).toList();
+        expect(press, hasLength(2));
+        expect(press.first, isA<ZenithButtonEvent>().having((e) => e.pressed, 'pressed', isTrue));
+        seen.add((press.last as ZenithUiModeInfo).mode);
+        expect(device.state.uiMode, seen.last);
+        // The release never changes the mode again.
+        final release = frames(device.remoteEvent(ZenithRemoteButton.right, pressed: false)).map(ZenithMessages.parse);
+        expect(release.single, isA<ZenithButtonEvent>().having((e) => e.pressed, 'pressed', isFalse));
+      }
+      expect(seen, [1, 2, 0, 1]);
+      expect(device.state.log.any((e) => e.summary.contains('UI mode changed on the glasses')), isTrue);
+    });
+
+    test('the left button never switches the mode, even with remoteSwitchesMode on', () {
+      device.linkUp();
+      device.remoteSwitchesMode = true;
+      final events = frames(device.remoteEvent(ZenithRemoteButton.left, pressed: true)).map(ZenithMessages.parse);
+      expect(events.single, isA<ZenithButtonEvent>());
+      expect(device.state.uiMode, 0);
+    });
+
+    test('with no link the mode still changes on the unit but nothing is sent', () {
+      device.remoteSwitchesMode = true;
+      expect(device.remoteEvent(ZenithRemoteButton.right, pressed: true), isEmpty);
+      expect(device.state.uiMode, 1);
+    });
+
+    test('changeUiMode pushes the info frame only when the mode changes, clamps, and needs a link to send', () {
+      expect(device.changeUiMode(2), isEmpty);
+      expect(device.state.uiMode, 2);
+      device.linkUp();
+      expect(modeIn(frames(device.changeUiMode(1)))?.mode, 1);
+      expect(device.changeUiMode(1), isEmpty, reason: 'already in that mode');
+      expect(modeIn(frames(device.changeUiMode(99)))?.mode, 2, reason: 'clamped');
+      expect(modeIn(frames(device.changeUiMode(-4)))?.mode, 0, reason: 'clamped');
+    });
+
+    test('a UI mode pushed by the unit is what a later get-device-info answers', () {
+      device.linkUp();
+      device.changeUiMode(2);
+      final info = frames(device.receive(frame(ZenithMessages.getDeviceInfo(ZenithProtocol.infoUiMode))));
+      expect(modeIn(info)?.mode, 2);
+    });
+
+    test('remoteSwitchesMode is a unit option: it survives reset, shows in the JSON and notifies on change', () {
+      expect(device.stateToJson()['remoteSwitchesMode'], isFalse);
+      changes.clear();
+      device.remoteSwitchesMode = true;
+      expect(changes, hasLength(1));
+      device.remoteSwitchesMode = true;
+      expect(changes, hasLength(1), reason: 'no change, no notification');
+      device.reset();
+      expect(device.remoteSwitchesMode, isTrue);
+      expect(device.stateToJson()['remoteSwitchesMode'], isTrue);
+      expect(ZenithVirtualDevice(remoteSwitchesMode: true).remoteSwitchesMode, isTrue);
+    });
+
+    test('display status and a layout set for the active mode land in the state', () {
+      device.linkUp();
+      device.receive(frame(ZenithMessages.setUiMode(1)));
+      device.receive(frame(ZenithMessages.setDisplayStatus(0x18)));
+      expect(device.state.displayStatusBits, 0x18);
+      expect(device.stateToJson()['displayStatusBits'], 0x18);
+      device.receive(frame(ZenithMessages.layoutSetModules(1, [const ZenithModulePlacement(0x03, true, 200, 60)])));
+      final layout = device.stateToJson()['layout'] as Map;
+      expect((layout['1'] as Map)['3'], {'visible': true, 'x': 200, 'y': 60});
+      expect(device.state.layoutOverrides[0x03]?.x, 200, reason: 'overrides are for the active mode');
+    });
+  });
 }
