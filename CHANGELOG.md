@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.0
+
+- **Simulator redrawn like the vendor's own app:** green outlines and text over a background photo, in the Default
+  layout measured from the vendor's app-guide thumbnails (Navigation 19,42; Direction Prompt 282,2; Track 490,31;
+  Indicator Bar 8,158; Info Bar 19,424; Ride 1-4 at y 424). Navigation shows the turn icon, the short `0x05` text
+  large and the `0x04` position text below; the Track box carries the `0x03` route info text; the indicator bar is
+  filled by the activity progress; the ride fields show a ▲ / ▼ trend mark for a few seconds after `0x02/0x03`
+  (`averageStatusAtMs` in the state JSON, `ZenithVirtualState.averageStatusAt`). Gauge and Minimal are restyled, with
+  invented positions.
+- **Bright HUD:** one strong green (#00FF30) for all text, icons, outlines, the route and the bars; 2 px full-opacity
+  outlines, bold larger text and a soft green glow; secondary states (labels, the inactive turn arrow, the unpassed
+  route) are lighter-opacity versions of the same green; the photo gets only a very light overlay. The canvas keeps its
+  true 640 x 480 (4:3) aspect on narrow windows.
+- **Background photo:** `tool/zenith_simulator/background.png` is bundled and served at `GET /background`; override
+  with `--background <path>` or `ZENITH_SIM_BACKGROUND` (png, jpg, webp); missing files fall back with a warning,
+  and finally to a plain dark screen. The state message carries `hasBackground`. New:
+  `ZenithSimulatorServer(backgroundImagePath:)`, `chooseBackground(...)`, `backgroundContentType(path)`,
+  `hasBackground`, and `server.dart --port <n>`. The server finds its files from its own script, so it runs from any
+  directory.
+- **Refresh to pick up edits:** `ZenithSimulatorServer(viewerHtmlLoader:)` re-reads the page on every `GET /` (the
+  standalone tool passes one that reads `viewer.html`), and `/background` re-reads the image when its modified time
+  or size changes (cached otherwise, always `no-cache`); a failing read serves the last good copy, and a background
+  that appears later is picked up. Restart only for Dart server changes.
+- `ZenithVirtualLayout.defaults` for Default mode follow the measured positions; the popups, radar, phone, AI, pause,
+  low-battery and gauge defaults moved so they do not sit under the new layout.
+
 ## 0.6.0
 
 - **Notification popup (command 0x05):** `ZenithMessages.notification(appName, title)` (UTF-8, 2-byte big-endian

@@ -8,7 +8,10 @@ import '../virtual/zenith_virtual_device.dart';
 
 /// The local web simulator for Engyne Active Glasses: a small HTTP + WebSocket server that stands in for the glasses.
 ///
-/// - `GET /` (and `/viewer.html`) serves the viewer page, the "glasses" screen in a browser.
+/// - `GET /` (and `/viewer.html`) serves the viewer page, the "glasses" screen in a browser. With a [viewerHtmlLoader]
+///   it is re-read on every request, so editing the page needs only a browser refresh.
+/// - `GET /background` serves the photo the viewer paints behind the HUD (see [backgroundImagePath]); 404 when there
+///   is none.
 /// - `/ws/app` is the app's `ZenithSimulatorTransport`: it sends `{"type":"write","hex":"..."}` for each Bluetooth
 ///   write and gets `{"type":"notify","hex":"..."}` back. One app at a time; a new connection replaces the old one and
 ///   resets the virtual unit to a fresh power-on state.
@@ -28,12 +31,27 @@ class ZenithSimulatorServer {
   /// The text the standalone server prints when it is ready; the VS Code task's problem matcher waits for it.
   static const String readyLine = 'Zenith glasses simulator listening';
 
+  /// The viewer page to serve. With a [viewerHtmlLoader] this is only the starting copy and the fallback.
   final String viewerHtml;
+
+  /// Called on every `GET /` to read the current viewer page (the standalone tool reads `viewer.html` from disk), so
+  /// edits show on a browser refresh without restarting the server. If it throws, the last good copy is served.
+  final String Function()? viewerHtmlLoader;
+
+  /// The background photo to serve at `/background` (png, jpg or webp), or null for none. A path that does not exist
+  /// or has another extension is ignored with a log line. Use [chooseBackground] to pick it from the bundled file, an
+  /// override flag and an environment variable.
+  final String? backgroundImagePath;
   final int port;
   final InternetAddress? address;
   final void Function(String message)? log;
   final ZenithVirtualDevice device;
 
+  Uint8List? _backgroundBytes;
+  String? _backgroundType;
+  DateTime? _backgroundModified;
+  int? _backgroundSize;
+  String? _lastGoodHtml;
   HttpServer? _server;
   WebSocket? _app;
   final List<WebSocket> _viewers = [];
@@ -45,12 +63,16 @@ class ZenithSimulatorServer {
   /// [port] 0 picks a free port (tests); [address] defaults to every IPv4 interface so the Android emulator's
   /// `10.0.2.2` reaches it. [log] receives one line per connect/disconnect (the standalone server prints them).
   ZenithSimulatorServer({
-    required this.viewerHtml,
+    String? viewerHtml,
+    this.viewerHtmlLoader,
+    this.backgroundImagePath,
     this.port = defaultPort,
     this.address,
     this.log,
     DateTime Function()? now,
-  }) : device = ZenithVirtualDevice(now: now);
+  }) : viewerHtml = viewerHtml ?? '',
+       assert(viewerHtml != null || viewerHtmlLoader != null, 'give a viewerHtml or a viewerHtmlLoader'),
+       device = ZenithVirtualDevice(now: now);
 
   /// The port actually bound (after [start]).
   int get boundPort => _server!.port;
@@ -61,7 +83,43 @@ class ZenithSimulatorServer {
   /// Number of browser tabs connected on `/ws/viewer`.
   int get viewerCount => _viewers.length;
 
+  /// Whether a background photo is loaded and being served at `/background`. Checks the file each time, so a photo
+  /// that appears after the server started is picked up.
+  bool get hasBackground => _refreshBackground();
+
+  /// The content type for a background image path by extension, or null when the extension is not supported.
+  static String? backgroundContentType(String path) {
+    final dot = path.lastIndexOf('.');
+    if (dot < 0) return null;
+    return switch (path.substring(dot + 1).toLowerCase()) {
+      'png' => 'image/png',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'webp' => 'image/webp',
+      _ => null,
+    };
+  }
+
+  /// Picks the background photo: [override] (the `--background` flag, else [env]'s `ZENITH_SIM_BACKGROUND`) when it
+  /// names a readable file, otherwise the [bundledPath] shipped with the tool, otherwise none (the viewer then falls
+  /// back to a plain dark screen). [notes] says what happened (a missing override, a missing bundled file).
+  static ({String? path, List<String> notes}) chooseBackground({
+    String? override,
+    Map<String, String>? env,
+    String? bundledPath,
+  }) {
+    final notes = <String>[];
+    final wanted = (override != null && override.isNotEmpty) ? override : env?['ZENITH_SIM_BACKGROUND'];
+    if (wanted != null && wanted.isNotEmpty) {
+      if (File(wanted).existsSync()) return (path: wanted, notes: notes);
+      notes.add('Background override not found at $wanted - using the bundled background instead');
+    }
+    if (bundledPath != null && File(bundledPath).existsSync()) return (path: bundledPath, notes: notes);
+    notes.add('No background image available - the viewer will use a plain dark screen');
+    return (path: null, notes: notes);
+  }
+
   Future<void> start() async {
+    _loadBackground();
     device.onChanged = (_) => _scheduleBroadcast();
     final server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, port);
     _server = server;
@@ -101,9 +159,22 @@ class ZenithSimulatorServer {
         }
         return;
       }
+      if (path == '/background') {
+        final bytes = _refreshBackground() ? _backgroundBytes : null;
+        if (bytes == null) {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+        }
+        request.response.headers.set(HttpHeaders.contentTypeHeader, _backgroundType!);
+        request.response.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+        request.response.add(bytes);
+        await request.response.close();
+        return;
+      }
       if (path == '/' || path == '/viewer.html') {
         request.response.headers.contentType = ContentType.html;
-        request.response.write(viewerHtml);
+        request.response.write(_currentViewerHtml());
         await request.response.close();
         return;
       }
@@ -112,6 +183,54 @@ class ZenithSimulatorServer {
     } catch (_) {
       // A request that died half way (a browser tab closed mid-load) must not take the relay down.
     }
+  }
+
+  /// The viewer page to serve now: freshly loaded when there is a loader, else the fixed copy; a failing load serves
+  /// the last good copy.
+  String _currentViewerHtml() {
+    final loader = viewerHtmlLoader;
+    if (loader == null) return viewerHtml;
+    try {
+      return _lastGoodHtml = loader();
+    } catch (_) {
+      return _lastGoodHtml ?? viewerHtml;
+    }
+  }
+
+  void _loadBackground() {
+    final path = backgroundImagePath;
+    if (path == null) return;
+    final type = backgroundContentType(path);
+    if (type == null) {
+      log?.call('Warning: background image $path is not a png, jpg or webp file - ignored');
+      return;
+    }
+    _backgroundType = type;
+    if (!File(path).existsSync()) {
+      log?.call('Warning: background image not found at $path - ignored (it is picked up if it appears later)');
+      return;
+    }
+    _refreshBackground();
+  }
+
+  /// Re-reads the background file when its modified time or size changed (one cheap stat per call, bytes cached
+  /// otherwise). A file that vanished or cannot be read keeps the last good copy. Returns whether there is one.
+  bool _refreshBackground() {
+    final path = backgroundImagePath;
+    if (path == null || _backgroundType == null) return _backgroundBytes != null;
+    try {
+      final file = File(path);
+      final stat = file.statSync();
+      if (stat.type == FileSystemEntityType.notFound) return _backgroundBytes != null;
+      if (_backgroundBytes == null || stat.modified != _backgroundModified || stat.size != _backgroundSize) {
+        _backgroundBytes = file.readAsBytesSync();
+        _backgroundModified = stat.modified;
+        _backgroundSize = stat.size;
+      }
+    } catch (_) {
+      // keep the last good copy
+    }
+    return _backgroundBytes != null;
   }
 
   // ---- The app -----------------------------------------------------------------------------------------------------
@@ -235,7 +354,14 @@ class ZenithSimulatorServer {
 
   void _sendState(WebSocket viewer) {
     try {
-      viewer.add(jsonEncode({'type': 'state', 'appConnected': appConnected, 'state': device.stateToJson()}));
+      viewer.add(
+        jsonEncode({
+          'type': 'state',
+          'appConnected': appConnected,
+          'hasBackground': hasBackground,
+          'state': device.stateToJson(),
+        }),
+      );
     } catch (_) {
       _viewers.remove(viewer);
     }

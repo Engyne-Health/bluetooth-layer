@@ -86,6 +86,20 @@ the glasses), remote buttons, an option for a right press to also switch the mod
 drop-link and clear controls, the spec-rule warnings and the raw TX/RX frames. The pure-Dart pieces (`ZenithVirtualDevice`, `ZenithSimulatorServer`) are in
 `package:zenith_sdk/zenith_sdk_core.dart`.
 
+The page draws the HUD as green outlines over a background photo, in the layout of the vendor's own app guide for the
+main Default modules. The photo is `tool/zenith_simulator/background.png`, bundled with the tool and served at
+`/background`. To use another image (png, jpg or webp), pass `--background <path>` or set `ZENITH_SIM_BACKGROUND`;
+if no image can be found the page falls back to a plain dark screen. `--port <n>` changes the port.
+
+**Refresh the page to pick up edits to `viewer.html` or the background image; restart only for changes to the Dart
+server.** The server re-reads `viewer.html` on every page load, and re-reads the background when its file changes
+(a cheap stat per request; the image is cached otherwise and always sent with `Cache-Control: no-cache`). If a read
+fails it serves the last good copy.
+
+```
+dart run tool/zenith_simulator/server.dart --background C:/pictures/ride.jpg --port 8790
+```
+
 It proves the app uses the protocol correctly, not how the real glasses draw it. Read `docs/virtual-glasses.md`.
 
 ## The probe app (`example/`)

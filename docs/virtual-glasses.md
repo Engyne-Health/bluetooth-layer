@@ -38,9 +38,49 @@ This is the one to use when developing Engyne itself: it works exactly like Acti
    the glasses side, and the app is told with a UI-mode info frame. The checkbox **Right remote also switches mode on
    the glasses (firmware)** makes a right press cycle the mode as well as sending the button event, so you can
    develop the app against a firmware that does that (the page does not say whether the real one does: settle it
-   with the probe). The viewer draws each mode: Default as before, Gauge with the two dashboard gauges and Ride 1
-   and 2, Minimal with one large field and the next turn. Positions are invented; a `0x09` layout the app sets for
-   the active mode wins.
+   with the probe). The viewer draws each mode: Default in the layout of the vendor's app guide, Gauge with the two
+   dashboard gauges and Ride 1 and 2, Minimal with one large field and the next turn. A `0x09` layout the app sets
+   for the active mode wins.
+
+### What the page looks like
+
+Bright green (#00FF30) outlines and text over a background photo, like the real glasses' monochrome green HUD: 2 px
+outlines, bold text and a soft glow so it reads on a bright photo, with nothing filled
+so the photo shows through. The Default (Standard) layout follows the vendor's own app guide, measured from the
+thumbnails of its layout editor against the 640 x 480 screen (every size matches the protocol page):
+
+| Module | Position (x, y) | Shows |
+|---|---|---|
+| Navigation 266 x 100 | 19, 42 | the turn icon, the short turn text (`0x05`, e.g. `358 m`) large and the position text (`0x04`, e.g. the street) below |
+| Direction Prompt 74 x 36 | 282, 2 | two arrows, the next turn's side lit |
+| Track 150 x 120 | 490, 31 | the route map, passed section and marker, with the route info text (`0x03`) along its bottom edge |
+| Indicator Bar 24 x 272 | 8, 158 | a vertical bar filled by the activity progress (`0x02/0x04`) |
+| Info Bar 100 x 45 | 19, 424 | the activity clock (ticking) and time of day / battery |
+| Ride 1 to 4 114 x 46 | 142, 263, 385, 506 at y 424 | name, value, unit, and a ▲ / ▼ trend mark for a few seconds after `0x02/0x03` |
+
+These positions are **estimates from small thumbnails** (the indicator bar's bottom edge overlaps the info bar by a
+few pixels at these numbers). The positions of every other module, and the whole Gauge and Minimal layouts, are
+**invented**. The font, colour and photo are stand-ins too.
+
+### The background photo
+
+The server serves `tool/zenith_simulator/background.png` (bundled with the tool) at `GET /background`, with
+`Cache-Control: no-cache`, and tells the viewer with `hasBackground: true` in its state message. The viewer paints it
+behind the 640 x 480 canvas (cover-fitted, with only a very light overlay so the photo stays bright). Override it with
+`--background <path>` (or `--background=<path>`, or the `ZENITH_SIM_BACKGROUND` environment variable; the flag wins)
+for any png, jpg or webp. An override that does not exist is reported and the bundled file is used instead; if the
+bundled file is missing too, the page uses a plain dark screen. The server resolves the bundled file from its own
+script, so `dart run tool/zenith_simulator/server.dart` works from any directory. `--port <n>` changes the port.
+
+### Editing the page or the photo
+
+**Refresh the page to pick up edits to `viewer.html` or the background; restart only for changes to the Dart
+server.** `GET /` re-reads `viewer.html` from disk on every request (`ZenithSimulatorServer.viewerHtmlLoader`; the
+standalone tool passes one), and `GET /background` re-reads the image whenever its modified time or size changes
+(one cheap stat per request, cached otherwise, always `Cache-Control: no-cache`). A background that appears after
+the server started is picked up too. If a read fails (a half-saved file) the last good copy is served. The page's
+WebSocket reconnect behaviour is unchanged. The old `ZenithSimulatorServer(viewerHtml: ...)` constructor still serves
+a fixed page, which is what the tests use.
 
 Server details: `GET /` serves the page; `/ws/app` is the app (one at a time; a new connection replaces the old and
 resets the unit to power-on state); `/ws/viewer` is any number of browser tabs, sent
@@ -55,6 +95,8 @@ interpretation itself: it hosts and relays, and `ZenithVirtualDevice` does the r
 
 `ZenithSimulatorServer` (in `package:zenith_sdk/zenith_sdk_core.dart`, a Dart-VM-only barrel with no Flutter) is the
 same server as a class, for tests: `ZenithSimulatorServer(viewerHtml: ..., port: 0)`, then `start()` and `boundPort`.
+Pass `backgroundImagePath:` to serve a photo (`ZenithSimulatorServer.chooseBackground(override:, env:, bundledPath:)`
+picks one the way the standalone server does).
 
 ## The in-process version
 
@@ -116,7 +158,8 @@ Versions 3 and 4 are both accepted (the page says 4, its examples use 3); a repl
 It proves the app speaks the protocol correctly. It does not prove:
 
 - **How the real glasses draw it.** The picture is ours. Module sizes come from the protocol page, but their
-  **default positions are invented** (`ZenithVirtualLayout.defaults`), the turn icons are generic glyphs chosen from
+  **default positions are estimates for the main Default-mode modules (measured from the vendor's app guide thumbnails)
+  and invented for the rest** (`ZenithVirtualLayout.defaults`), the turn icons are generic glyphs chosen from
   the icon's name, and where the real unit puts the activity clock, progress, popups and reminders is a guess. Which
   Ride slot shows which switch field, whether fields rotate on a button press, how the route is fitted (whole route
   or following the rider), what each UI mode looks like and what the off-route state looks like are all unknown until

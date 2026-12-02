@@ -23,12 +23,14 @@
   #status.offline { color: #e05a4e; }
   #caption { font-size: 12px; color: #888; margin-bottom: 10px; }
   #screen-wrap {
+    width: 640px;
+    max-width: 100%;
     background: #000;
     border: 2px solid #333;
     border-radius: 6px;
     box-shadow: 0 0 40px rgba(0,0,0,0.6);
   }
-  canvas { display: block; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 640 / 480; }
   #controls2 { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; width: 640px; }
   #modes { display: inline-flex; gap: 6px; }
   #modes button.active { background: #1d3a4d; border-color: #4FC3F7; color: #EAF2F8; }
@@ -83,12 +85,16 @@
 <div id="warnings"></div>
 <div id="log"></div>
 <div id="note">
-  Draws what the app sent into a 640 x 480 layout for the active UI mode (Default, Gauge or Minimal). Module sizes
-  come from the protocol page; their positions in each mode are invented (a layout the app sets with 0x09 replaces
-  them), Minimal's large field and turn banner are a guess at the mode, and the turn icons are generic glyphs. It
-  does not show how the real glasses render it. Gauge labels use the activity field names for the same ID (a guessed
-  mapping: the page's dashboard field table is missing). The notification popup (0x05) is Android-only per the page;
-  on iOS the glasses would show a normal iOS notification through ANCS instead, which this page cannot show.
+  Draws what the app sent into a 640 x 480 layout for the active UI mode (Default, Gauge or Minimal), as green outlines
+  over a background photo. Module sizes come from the protocol page. The Default (Standard) layout positions of the
+  navigation box, direction prompt, route map, indicator bar, info bar and the four ride fields are estimates measured
+  from the thumbnails in Cybersight's app guide; every other position (the Gauge and Minimal layouts, the popups, the
+  low-battery banner) is invented, and a layout the app sets with 0x09 replaces them. Minimal's large field and turn
+  banner are a guess at the mode, the turn icons are generic glyphs, and the colour, font and photo are only a
+  stand-in: it does not show how the real glasses render it. Gauge labels use the activity field names for the same ID
+  (a guessed mapping: the page's dashboard field table is missing). The trend arrows on the ride fields (0x02/0x03)
+  show for a few seconds, as the page says. The notification popup (0x05) is Android-only per the page; on iOS the
+  glasses would show a normal iOS notification through ANCS instead, which this page cannot show.
 </div>
 
 <script>
@@ -112,23 +118,29 @@ const GUESSED_FIELD_NAMES = {
 function guessedFieldName(id) { return GUESSED_FIELD_NAMES[id] || 'ID ' + id; }
 const POPUP_LIFE = 5000, POPUP_FADE = 1000;
 const NOTIFICATION_LIFE = 6000;
+const AVERAGE_LIFE = 4000; // the page: the average indicators show briefly, then hide
 // The page names the modes twice: Default/Gauge/Minimal when setting (0x01/0x06) and Standard/Dashboard/Focus when
 // reading (0x00/0x07). Both are shown.
 const MODE_NAMES = ['Default', 'Gauge', 'Minimal'];
 const MODE_ALT_NAMES = ['Standard', 'Dashboard', 'Focus'];
 const hide = { visible: false, x: 0, y: 0 };
-// Where modules sit per mode when the app has not set a layout (invented; mode 0 uses the server's defaults).
+// Where modules sit per mode when the app has not set a layout. Mode 0 uses the server's defaults (measured from
+// Cybersight's app guide for the main modules); modes 1 and 2 are invented.
 const MODE_DEFAULTS = {
   1: { 0x03: hide, 0x04: hide },
   2: {
-    0x01: { visible: true, x: 16, y: 40 }, 0x02: hide, 0x03: hide, 0x04: hide, 0x0E: hide, 0x0F: hide,
-    0x10: hide, 0x11: hide, 0x09: { visible: true, x: 16, y: 300 },
+    0x01: { visible: true, x: 19, y: 60 }, 0x02: hide, 0x03: hide, 0x04: hide, 0x0E: hide, 0x0F: hide,
+    0x10: hide, 0x11: hide, 0x09: { visible: true, x: 19, y: 300 },
   },
 };
+// A green monochrome HUD, like the real glasses' look; popups keep their own colours.
 const C = {
-  screen: '#05080A', slot: '#101A22', border: '#2B3A47', text: '#EAF2F8', muted: '#8FA3B3',
-  route: '#6F8296', passed: '#3DDC84', accent: '#4FC3F7', warn: '#FFB74D', bad: '#FF6B6B',
+  screen: '#05080A', hud: '#00FF30', hudDim: 'rgba(0,255,48,0.70)', hudFaint: 'rgba(0,255,48,0.40)', text: '#00FF30',
+  muted: 'rgba(0,255,48,0.72)', route: 'rgba(0,255,48,0.60)', passed: '#00FF30', accent: '#00FF30', warn: '#FFB74D',
+  bad: '#FF6B6B', shadow: 'rgba(0,0,0,0.9)', glow: 'rgba(0,255,48,0.95)',
 };
+const FONTFAM = "Montserrat, 'Segoe UI', -apple-system, sans-serif";
+function fnt(weight, px) { return 'italic ' + weight + ' ' + px + 'px ' + FONTFAM; }
 
 // ---- Connection ------------------------------------------------------------------------------------------------
 const statusEl = document.getElementById('status');
@@ -136,6 +148,16 @@ let ws = null;
 let latest = null;        // last state object from the server
 let appConnected = false;
 let receivedAtPerf = 0;   // performance.now() when `latest` arrived, to tick the clock between pushes
+let bgImg = null, bgReady = false, bgRequested = false; // the optional background photo served at /background
+
+function loadBackground() {
+  if (bgRequested) return;
+  bgRequested = true;
+  bgImg = new Image();
+  bgImg.onload = () => { bgReady = true; draw(); };
+  bgImg.onerror = () => { bgReady = false; bgRequested = false; };
+  bgImg.src = '/background?ts=' + Date.now();
+}
 
 function connect() {
   ws = new WebSocket('ws://' + location.host + '/ws/viewer');
@@ -146,6 +168,7 @@ function connect() {
     if (msg.type !== 'state') return;
     latest = msg.state;
     appConnected = msg.appConnected;
+    if (msg.hasBackground) loadBackground();
     receivedAtPerf = performance.now();
     setStatus();
     renderPanels();
@@ -256,7 +279,6 @@ function renderPanels() {
 // ---- Drawing ---------------------------------------------------------------------------------------------------
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
-const FONT = '-apple-system, Segoe UI, sans-serif';
 
 function placement(s, id) {
   const mode = Math.min(Math.max(s.uiMode, 0), 2);
@@ -265,28 +287,44 @@ function placement(s, id) {
   const modeDefault = MODE_DEFAULTS[mode] && MODE_DEFAULTS[mode][id];
   return modeDefault || s.layoutDefaults[String(id)] || { visible: false, x: 0, y: 0 };
 }
-function box(x, y, w, h, stroke, fill) {
-  ctx.fillStyle = fill || C.slot;
-  ctx.strokeStyle = stroke || C.border;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 3);
-  ctx.fill();
-  ctx.stroke();
+// A module's thin outline, like the real glasses' module boxes. Nothing is filled so the photo shows through.
+function box(x, y, w, h, stroke) {
+  ctx.save();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.shadowColor = C.glow;
+  ctx.shadowBlur = 7;
+  ctx.strokeStyle = stroke || C.hud;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.restore();
+}
+// Draws [str] twice: a dark halo for contrast on a photo, then the strong green with a soft glow.
+function glowText(str, x, y, color) {
+  ctx.save();
+  ctx.shadowColor = C.shadow;
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  ctx.shadowColor = C.glow;
+  ctx.shadowBlur = 7;
+  ctx.fillText(str, x, y);
+  ctx.restore();
 }
 // Text that shrinks to fit [maxW] (down to a floor) and then gets an ellipsis, like a fixed-size module would clip it.
+// Drawn with a dark halo so green text reads on a photo.
 function fitText(str, x, y, maxW, size, weight, color, baseline) {
   let px = size;
-  ctx.font = weight + ' ' + px + 'px ' + FONT;
+  ctx.font = fnt(weight, px);
   while (ctx.measureText(str).width > maxW && px > size * 0.6) {
     px -= 1;
-    ctx.font = weight + ' ' + px + 'px ' + FONT;
+    ctx.font = fnt(weight, px);
   }
   let out = str;
   while (out.length > 1 && ctx.measureText(out).width > maxW) out = out.slice(0, -2) + '…';
-  ctx.fillStyle = color;
   ctx.textBaseline = baseline || 'alphabetic';
-  ctx.fillText(out, x, y);
+  glowText(out, x, y, color);
   return ctx.measureText(out).width;
 }
 // Greedy word wrap into at most [maxLines] lines inside [maxW].
@@ -305,6 +343,16 @@ function wrapLines(str, maxW, maxLines) {
   }
   return lines;
 }
+function haloGlyph(ch, x, y, px, color, deg) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate((deg || 0) * Math.PI / 180);
+  ctx.font = fnt('700', px);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  glowText(ch, 0, 0, color);
+  ctx.restore();
+}
 
 function elapsedText(s, now) {
   let seconds = s.elapsedSeconds;
@@ -321,7 +369,13 @@ function deviceClock(s, now) {
   return two(t.getUTCHours()) + ':' + two(t.getUTCMinutes()) + 'Z';
 }
 
-function rideSlot(s, index, p) {
+// The 0x02/0x03 trend mark for ride field [index]: 1 up, 2 down, shown for a few seconds after it arrives.
+function averageMark(s, index, now) {
+  if (!s.averageStatus || s.averageStatusAtMs == null || now - s.averageStatusAtMs > AVERAGE_LIFE) return '';
+  return ['', '▲', '▼'][Math.min(Math.max(s.averageStatus[index] || 0, 0), 2)];
+}
+
+function rideSlot(s, index, p, now) {
   const [w, h] = MODULES[0x01 + index];
   box(p.x, p.y, w, h);
   let label = '', unit = '', value = '';
@@ -332,39 +386,57 @@ function rideSlot(s, index, p) {
     label = 'F' + (index + 1);
     value = s.fieldValues[index] || '';
   }
-  fitText(label, p.x + 6, p.y + 14, w - 12, 10, '400', C.muted);
+  fitText(label, p.x + 6, p.y + 14, w - 30, 12, '600', C.muted);
   const shown = value === '' ? '--' : value;
-  const vw = fitText(shown, p.x + 6, p.y + h - 9, w - 12 - (unit ? 30 : 0), 22, '700', C.text);
-  if (unit) fitText(unit, p.x + 6 + vw + 4, p.y + h - 9, Math.max(w - 16 - vw, 10), 10, '400', C.muted);
+  const vw = fitText(shown, p.x + 6, p.y + h - 8, w - 12 - (unit ? 34 : 0), 28, '800', C.text);
+  if (unit) fitText(unit, p.x + 6 + vw + 4, p.y + h - 8, Math.max(w - 16 - vw, 10), 12, '600', C.muted);
+  const mark = averageMark(s, index, now);
+  if (mark) haloGlyph(mark, p.x + w - 12, p.y + 14, 13, C.hud, 0);
 }
 
 function infoBar(s, now, p) {
   const [w, h] = MODULES[0x05];
   box(p.x, p.y, w, h);
   const glyph = s.activityState === 'started' ? '▶' : s.activityState === 'paused' ? '⏸' : '■';
-  fitText(glyph + ' ' + elapsedText(s, now), p.x + 6, p.y + 20, w - 12, 16, '700', C.text);
-  fitText((deviceClock(s, now) || '--:--') + ' · ' + s.battery + '%', p.x + 6, p.y + 38, w - 12, 11, '400', C.muted);
+  fitText(glyph + ' ' + elapsedText(s, now), p.x + 6, p.y + 20, w - 12, 17, '800', C.text);
+  fitText((deviceClock(s, now) || '--:--') + ' · ' + s.battery + '%', p.x + 6, p.y + 39, w - 12, 13, '600', C.muted);
 }
 
+// The vertical indicator bar: filled from the bottom by the activity progress, with small chevrons.
 function indicatorBar(s, p) {
   const [w, h] = MODULES[0x07];
   box(p.x, p.y, w, h);
   const pct = Math.min(Math.max(s.progressPercent || 0, 0), 100);
-  ctx.fillStyle = C.accent;
   const fh = Math.round((h - 2) * pct / 100);
-  ctx.fillRect(p.x + 1, p.y + h - 1 - fh, w - 2, fh);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,255,48,0.35)';
+  ctx.fillRect(p.x + 2, p.y + h - 2 - fh, w - 4, fh);
+  ctx.shadowColor = C.glow;
+  ctx.shadowBlur = 7;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    const cy = p.y + h - 44 - i * 34;
+    ctx.strokeStyle = (p.y + h - 1 - cy) <= fh ? C.hud : C.hudDim;
+    ctx.beginPath();
+    ctx.moveTo(p.x + 5, cy + 5);
+    ctx.lineTo(p.x + w / 2, cy - 2);
+    ctx.lineTo(p.x + w - 5, cy + 5);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function banner(x, y, w, h, text, color, alpha) {
   ctx.save();
   ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-  ctx.fillStyle = color + '2E';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 4);
+  ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 4);
   ctx.fill();
   ctx.stroke();
-  ctx.font = '700 18px ' + FONT;
+  ctx.font = fnt('800', 20);
   ctx.textAlign = 'center';
   let out = text;
   while (out.length > 1 && ctx.measureText(out).width > w - 16) out = out.slice(0, -2) + '…';
@@ -379,7 +451,7 @@ function banner(x, y, w, h, text, color, alpha) {
 function notificationCard(x, y, w, h, app, title, color, alpha) {
   ctx.save();
   ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-  ctx.fillStyle = color + '2E';
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.strokeStyle = color;
   ctx.beginPath();
   ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 4);
@@ -389,10 +461,10 @@ function notificationCard(x, y, w, h, app, title, color, alpha) {
   ctx.textBaseline = 'top';
   const maxW = w - 20;
   const fit = (t) => { let o = t; while (o.length > 1 && ctx.measureText(o).width > maxW) o = o.slice(0, -2) + '…'; return o; };
-  ctx.font = '600 13px ' + FONT;
+  ctx.font = fnt('600', 13);
   ctx.fillStyle = C.muted;
   ctx.fillText(fit(app || ''), x + 10, y + 8);
-  ctx.font = '700 20px ' + FONT;
+  ctx.font = fnt('700', 20);
   ctx.fillStyle = color;
   // Wrap the title onto at most two lines on word boundaries.
   const words = (title || '').split(' ');
@@ -406,9 +478,8 @@ function notificationCard(x, y, w, h, app, title, color, alpha) {
   ctx.restore();
 }
 
-function routeMap(s, x, y) {
-  ctx.strokeStyle = C.border;
-  ctx.strokeRect(x + 0.5, y + 0.5, NAV_W, NAV_H);
+// The route polyline inside the 130 x 80 navigation area at (x, y), with the passed section and a position marker.
+function routeLine(s, x, y) {
   const pts = s.routePoints;
   if (!pts.length) return;
   const trace = (list) => {
@@ -416,7 +487,10 @@ function routeMap(s, x, y) {
     list.forEach((q, i) => (i === 0 ? ctx.moveTo(x + q[0], y + q[1]) : ctx.lineTo(x + q[0], y + q[1])));
     ctx.stroke();
   };
-  ctx.lineWidth = 2;
+  ctx.save();
+  ctx.shadowColor = C.glow;
+  ctx.shadowBlur = 7;
+  ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = C.route;
   trace(pts);
@@ -425,27 +499,21 @@ function routeMap(s, x, y) {
   const m = s.lastPassed || (passed > 0 ? pts[passed - 1] : pts[0]);
   ctx.beginPath();
   ctx.arc(x + m[0], y + m[1], 4, 0, Math.PI * 2);
-  ctx.fillStyle = C.text;
+  ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.strokeStyle = C.accent;
+  ctx.strokeStyle = C.hud;
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.lineWidth = 1;
+  ctx.restore();
 }
 
-function navModule(s, p) {
-  const [w, h] = MODULES[0x0F];
-  box(p.x, p.y, w, h, s.navActive ? C.accent : C.border);
-  routeMap(s, p.x + 6, p.y + 6);
-  const tx = p.x + 6 + NAV_W + 8;
-  const tw = w - (tx - p.x) - 6;
-  let ty = p.y + 20;
-  if (s.turnText) {
-    ctx.font = '700 12px ' + FONT;
-    wrapLines(s.turnText, tw, 2).forEach((line) => { fitText(line, tx, ty, tw, 12, '700', C.text); ty += 15; });
-  }
-  if (s.positionText) { fitText(s.positionText, tx, ty, tw, 11, '400', C.muted); ty += 14; }
-  if (s.routeText) fitText(s.routeText, tx, ty, tw, 11, '400', C.muted);
+// Track (150 x 120): the route map with the route info text (0x03, e.g. remaining distance and time) along its bottom.
+function trackModule(s, p) {
+  if (!s.navActive && !s.routePoints.length && !s.routeText) return;
+  const [w, h] = MODULES[0x0E];
+  box(p.x, p.y, w, h);
+  routeLine(s, p.x + 10, p.y + 6);
+  if (s.routeText) fitText(s.routeText, p.x + 8, p.y + h - 8, w - 16, 18, '700', C.text);
 }
 
 function glyphFor(name) {
@@ -464,25 +532,34 @@ function glyphFor(name) {
   else if (name.indexOf('Right') >= 0) deg = 90;
   return { ch: '↑', deg };
 }
+function turnName(s) { return s.turnIconName && s.turnIconName.indexOf('unknown') !== 0 ? s.turnIconName : null; }
 
+// Navigation (266 x 100): the turn icon, the short turn text (0x05, e.g. "358 m") large, and the position text
+// (0x04, e.g. the street name) smaller below it.
+function navModule(s, p) {
+  if (!s.navActive && s.turnIconId == null && !s.turnText && !s.positionText) return;
+  const [w, h] = MODULES[0x0F];
+  box(p.x, p.y, w, h);
+  const g = glyphFor(turnName(s));
+  if (s.turnIconId != null) haloGlyph(g.ch, p.x + 32, p.y + 34, 44, C.hud, g.deg);
+  const tx = s.turnIconId != null ? p.x + 64 : p.x + 10;
+  const tw = w - (tx - p.x) - 8;
+  if (s.turnText) fitText(s.turnText, tx, p.y + 42, tw, 34, '800', C.text);
+  if (s.positionText) {
+    ctx.font = fnt('600', 17);
+    let ty = p.y + (s.turnText ? 66 : 38);
+    wrapLines(s.positionText, tw, 2).forEach((line) => { fitText(line, tx, ty, tw, 17, '600', C.muted); ty += 20; });
+  }
+}
+
+// Direction Prompt (74 x 36): two small arrows; the one for the next turn's side is lit.
 function directionPrompt(s, p) {
-  if (s.turnIconId == null) return;
+  if (!s.navActive && s.turnIconId == null) return;
   const [w, h] = MODULES[0x09];
   box(p.x, p.y, w, h);
-  const name = s.turnIconName && s.turnIconName.indexOf('unknown') !== 0 ? s.turnIconName : null;
-  const g = glyphFor(name);
-  ctx.save();
-  ctx.translate(p.x + 18, p.y + h / 2);
-  ctx.rotate(g.deg * Math.PI / 180);
-  ctx.font = '26px ' + FONT;
-  ctx.fillStyle = C.text;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(g.ch, 0, 0);
-  ctx.restore();
-  ctx.textAlign = 'left';
-  fitText('#' + s.turnIconId, p.x + 36, p.y + 15, w - 40, 8, '400', C.muted);
-  fitText(name || 'unknown', p.x + 36, p.y + 27, w - 40, 8, '400', C.muted);
+  const dir = s.turnIconId == null ? 0 : Math.sign(glyphFor(turnName(s)).deg);
+  haloGlyph('←', p.x + 19, p.y + h / 2, 26, dir < 0 ? C.hud : C.hudFaint, 0);
+  haloGlyph('→', p.x + w - 19, p.y + h / 2, 26, dir > 0 ? C.hud : C.hudFaint, 0);
 }
 
 function gauge(id, value, p, moduleId) {
@@ -490,8 +567,8 @@ function gauge(id, value, p, moduleId) {
   box(p.x, p.y, w, h);
   ctx.textAlign = 'center';
   const none = id == null;
-  fitText(none ? 'no field' : guessedFieldName(id) + ' (' + id + ')', p.x + w / 2, p.y + 38, w - 12, 16, '400', C.muted);
-  fitText(none ? '--' : Number(value).toFixed(1), p.x + w / 2, p.y + 66, w - 12, 28, '700', C.text);
+  fitText(none ? 'no field' : guessedFieldName(id) + ' (' + id + ')', p.x + w / 2, p.y + 38, w - 12, 18, '600', C.muted);
+  fitText(none ? '--' : Number(value).toFixed(1), p.x + w / 2, p.y + 74, w - 12, 36, '800', C.text);
   ctx.textAlign = 'left';
 }
 
@@ -502,10 +579,10 @@ function bigField(s, p) {
   let f = { name: '', unit: '', value: '' };
   if (s.switchFields.length) f = s.switchFields[0];
   else if (s.fieldValues.length) f = { name: 'F1', unit: '', value: s.fieldValues[0] || '' };
-  fitText(f.name, p.x + 10, p.y + 24, W - 20, 20, '400', C.muted);
+  fitText(f.name, p.x + 10, p.y + 26, W - 20, 22, '600', C.muted);
   const shown = f.value === '' ? '--' : f.value;
-  const vw = fitText(shown, p.x + 10, p.y + H - 14, W - 20 - (f.unit ? 70 : 0), 72, '700', C.text);
-  if (f.unit) fitText(f.unit, p.x + 18 + vw, p.y + H - 14, Math.max(W - 28 - vw, 10), 20, '400', C.muted);
+  const vw = fitText(shown, p.x + 10, p.y + H - 14, W - 20 - (f.unit ? 70 : 0), 76, '800', C.text);
+  if (f.unit) fitText(f.unit, p.x + 18 + vw, p.y + H - 14, Math.max(W - 28 - vw, 10), 22, '600', C.muted);
 }
 
 // Minimal mode: the next turn as one banner (arrow + text).
@@ -513,22 +590,27 @@ function bigTurn(s, p) {
   if (s.turnIconId == null && !s.turnText) return;
   const W = 400, H = 72;
   box(p.x, p.y, W, H);
-  const name = s.turnIconName && s.turnIconName.indexOf('unknown') !== 0 ? s.turnIconName : null;
-  const g = glyphFor(name);
-  ctx.save();
-  ctx.translate(p.x + 36, p.y + H / 2);
-  ctx.rotate(g.deg * Math.PI / 180);
-  ctx.font = '44px ' + FONT;
-  ctx.fillStyle = C.text;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(g.ch, 0, 0);
-  ctx.restore();
+  const g = glyphFor(turnName(s));
+  haloGlyph(g.ch, p.x + 36, p.y + H / 2, 44, C.hud, g.deg);
   ctx.textAlign = 'left';
   if (s.turnText) {
-    ctx.font = '700 16px ' + FONT;
-    let ty = p.y + 28;
-    wrapLines(s.turnText, W - 90, 2).forEach((line) => { fitText(line, p.x + 76, ty, W - 90, 16, '700', C.text); ty += 22; });
+    ctx.font = fnt('800', 18);
+    let ty = p.y + 30;
+    wrapLines(s.turnText, W - 90, 2).forEach((line) => { fitText(line, p.x + 76, ty, W - 90, 18, '800', C.text); ty += 24; });
+  }
+}
+
+// The background: the photo (cover-fitted, slightly darkened so the green reads) or a plain dark screen.
+function drawBackground() {
+  if (bgReady && bgImg && bgImg.naturalWidth) {
+    const scale = Math.max(640 / bgImg.naturalWidth, 480 / bgImg.naturalHeight);
+    const w = bgImg.naturalWidth * scale, h = bgImg.naturalHeight * scale;
+    ctx.drawImage(bgImg, (640 - w) / 2, (480 - h) / 2, w, h);
+    ctx.fillStyle = 'rgba(0,0,0,0.05)'; // a very light overlay at most: keep the photo bright
+    ctx.fillRect(0, 0, 640, 480);
+  } else {
+    ctx.fillStyle = C.screen;
+    ctx.fillRect(0, 0, 640, 480);
   }
 }
 
@@ -536,15 +618,14 @@ function draw() {
   const s = latest;
   ctx.clearRect(0, 0, 640, 480);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = C.screen;
-  ctx.fillRect(0, 0, 640, 480);
-  ctx.strokeStyle = C.border;
+  drawBackground();
+  ctx.strokeStyle = '#333';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, 638, 478);
   ctx.lineWidth = 1;
   if (!s) {
     ctx.fillStyle = C.muted;
-    ctx.font = '16px ' + FONT;
+    ctx.font = fnt('400', 16);
     ctx.textAlign = 'center';
     ctx.fillText('Waiting for the simulator server...', 320, 240);
     ctx.textAlign = 'left';
@@ -552,28 +633,30 @@ function draw() {
   }
   const now = nowMs();
   const mode = Math.min(Math.max(s.uiMode, 0), 2);
-  // Brightness dims the whole unit (never fully dark, so the page stays readable).
+  // Brightness dims the HUD (never fully dark, so the page stays readable).
   ctx.save();
   ctx.globalAlpha = Math.min(Math.max(0.25 + 0.75 * s.brightness / 100, 0.25), 1);
   ctx.textAlign = 'left';
   if (mode === 2) drawMinimal(s, now); else drawStandard(s, now, mode === 1);
   drawOverlays(s, now);
-  ctx.fillStyle = C.muted;
-  ctx.font = '11px ' + FONT;
-  ctx.textAlign = 'right';
-  ctx.fillText('mode ' + mode + ' - ' + MODE_NAMES[mode] + ' / ' + MODE_ALT_NAMES[mode], 628, 472);
+  fitTextRight('mode ' + mode + ' - ' + MODE_NAMES[mode] + ' / ' + MODE_ALT_NAMES[mode], 628, 472);
   ctx.textAlign = 'left';
   ctx.restore();
 }
+function fitTextRight(str, x, y) {
+  ctx.textAlign = 'right';
+  fitText(str, x, y, 300, 13, '700', C.hud);
+}
 
-// Default (0) and Gauge (1): the ride fields, info bar, indicator bar, navigation; Gauge adds the two dashboard gauges
-// and (by invented default) hides Ride 3 and 4.
+// Default (0) and Gauge (1): the ride fields, info bar, indicator bar, navigation, direction prompt and route map;
+// Gauge adds the two dashboard gauges and (by invented default) hides Ride 3 and 4.
 function drawStandard(s, now, withGauges) {
-  for (let i = 0; i < 4; i++) { const p = placement(s, 0x01 + i); if (p.visible) rideSlot(s, i, p); }
+  for (let i = 0; i < 4; i++) { const p = placement(s, 0x01 + i); if (p.visible) rideSlot(s, i, p, now); }
   { const p = placement(s, 0x05); if (p.visible) infoBar(s, now, p); }
   { const p = placement(s, 0x07); if (p.visible) indicatorBar(s, p); }
   { const p = placement(s, 0x0F); if (p.visible) navModule(s, p); }
   { const p = placement(s, 0x09); if (p.visible) directionPrompt(s, p); }
+  { const p = placement(s, 0x0E); if (p.visible) trackModule(s, p); }
   if (withGauges) {
     const d = s.dashboard;
     const l = placement(s, 0x10);
@@ -630,7 +713,7 @@ function drawOverlays(s, now) {
     const age = now - pop.shownAtMs;
     if (age < POPUP_LIFE) {
       const p = placement(s, 0x06);
-      if (p.visible) banner(p.x, p.y, 400, 38, pop.text, C.passed, age > POPUP_LIFE - POPUP_FADE ? Math.max((POPUP_LIFE - age) / POPUP_FADE, 0) : 1);
+      if (p.visible) banner(p.x, p.y, 400, 38, pop.text, C.hud, age > POPUP_LIFE - POPUP_FADE ? Math.max((POPUP_LIFE - age) / POPUP_FADE, 0) : 1);
     }
   }
 }

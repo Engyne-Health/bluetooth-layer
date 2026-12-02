@@ -1,6 +1,6 @@
 name: zenith_sdk
 description: "Bluetooth LE protocol layer for Zenith-protocol smart glasses: frame codec, messages and (later) a client. Knows the glasses, nothing about Engyne."
-version: 0.6.0
+version: 0.7.0
 publish_to: none
 
 environment:

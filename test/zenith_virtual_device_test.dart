@@ -282,6 +282,30 @@ void main() {
     expect(json['lastPassed'], isNull);
   });
 
+  test('an average-status update records when it arrived, so a viewer can hide it after a few seconds', () {
+    device.linkUp();
+    expect(device.stateToJson()['averageStatusAtMs'], isNull);
+    device.receive(frame(ZenithMessages.averageStatus([1, 2, 0, 0, 0, 0])));
+    expect(device.state.averageStatus, [1, 2, 0, 0, 0, 0]);
+    expect(device.state.averageStatusAt, clock);
+    expect(device.stateToJson()['averageStatusAtMs'], clock.millisecondsSinceEpoch);
+    clock = clock.add(const Duration(seconds: 7));
+    device.receive(frame(ZenithMessages.averageStatus([0, 0, 0, 2, 0, 0])));
+    expect(device.state.averageStatusAt, clock);
+  });
+
+  test('the default layout puts the main modules where the vendor app guide shows them', () {
+    final json = device.stateToJson()['layoutDefaults'] as Map;
+    Map at(int id) => json['$id'] as Map;
+    expect([at(0x0F)['x'], at(0x0F)['y']], [19, 42], reason: 'Navigation');
+    expect([at(0x09)['x'], at(0x09)['y']], [282, 2], reason: 'Direction Prompt');
+    expect([at(0x0E)['x'], at(0x0E)['y']], [490, 31], reason: 'Track');
+    expect([at(0x07)['x'], at(0x07)['y']], [8, 158], reason: 'Indicator Bar');
+    expect([at(0x05)['x'], at(0x05)['y']], [19, 424], reason: 'Info Bar');
+    expect([for (var id = 1; id <= 4; id++) at(id)['x']], [142, 263, 385, 506]);
+    expect([for (var id = 1; id <= 4; id++) at(id)['y']], [424, 424, 424, 424]);
+  });
+
   group('UI modes and the remote', () {
     ZenithUiModeInfo? modeIn(List<ZenithFrame> fs) =>
         fs.map(ZenithMessages.parse).whereType<ZenithUiModeInfo>().firstOrNull;

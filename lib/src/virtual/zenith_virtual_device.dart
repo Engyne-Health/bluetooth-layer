@@ -511,7 +511,7 @@ class ZenithVirtualDevice {
           statuses.add(0);
         }
         _summary = 'average update ${statuses.join(',')}';
-        _s = _s.copyWith(averageStatus: statuses);
+        _s = _s.copyWith(averageStatus: statuses, averageStatusAt: _now());
       case ZenithProtocol.activityProgress:
         final p = r.u8();
         _summary = 'progress $p%';
@@ -910,6 +910,7 @@ class ZenithVirtualDevice {
               'rightValue': s.dashboard!.rightValue,
             },
       'averageStatus': s.averageStatus,
+      'averageStatusAtMs': ms(s.averageStatusAt),
       'brightness': s.brightness,
       'volume': s.volume,
       'uiMode': s.uiMode,

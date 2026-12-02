@@ -175,6 +175,10 @@ class ZenithVirtualState {
   /// The six indicators of `0x02/0x03` (variable fields 1-4, dashboard fields 1-2): 0 none, 1 up, 2 down.
   final List<int> averageStatus;
 
+  /// When the last `0x02/0x03` arrived. The page says the indicators show briefly and then hide, so a viewer shows
+  /// them for a few seconds after this.
+  final DateTime? averageStatusAt;
+
   // ---- Device settings -------------------------------------------------------------------------------------------
 
   final int brightness;
@@ -233,6 +237,7 @@ class ZenithVirtualState {
     this.aiReminder,
     this.dashboard,
     this.averageStatus = const [0, 0, 0, 0, 0, 0],
+    this.averageStatusAt,
     this.brightness = 50,
     this.volume = 40,
     this.uiMode = 0,
@@ -279,6 +284,7 @@ class ZenithVirtualState {
     Object? aiReminder = _unset,
     Object? dashboard = _unset,
     List<int>? averageStatus,
+    Object? averageStatusAt = _unset,
     int? brightness,
     int? volume,
     int? uiMode,
@@ -321,6 +327,7 @@ class ZenithVirtualState {
       aiReminder: pick<ZenithVirtualReminder>(aiReminder, this.aiReminder),
       dashboard: pick<ZenithVirtualDashboard>(dashboard, this.dashboard),
       averageStatus: averageStatus ?? this.averageStatus,
+      averageStatusAt: pick<DateTime>(averageStatusAt, this.averageStatusAt),
       brightness: brightness ?? this.brightness,
       volume: volume ?? this.volume,
       uiMode: uiMode ?? this.uiMode,
@@ -364,6 +371,7 @@ class ZenithVirtualState {
     aiReminder,
     dashboard,
     averageStatus,
+    averageStatusAt,
     brightness,
     volume,
     uiMode,
