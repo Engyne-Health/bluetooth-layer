@@ -36,6 +36,9 @@ class ZenithSendQueue {
   /// Spec floor for `0x02/0x06` switch fields.
   static const Duration switchFieldInterval = Duration(milliseconds: 1000);
 
+  /// Default for [rateMargin].
+  static const Duration defaultRateMargin = Duration(milliseconds: 50);
+
   /// Writes one chunk of bytes to the glasses and completes when acknowledged.
   final Future<void> Function(Uint8List bytes) write;
 
@@ -53,6 +56,12 @@ class ZenithSendQueue {
   /// Bytes per BLE write; 0 or less sends each frame in one write.
   final int writeChunkSize;
 
+  /// Extra gap added to every rate floor. The glasses measure the gap between frames *arriving*, but the queue
+  /// stamps a send when it starts writing, so write-latency jitter and timers firing a millisecond early can
+  /// land a frame 996-999 ms after the last (the page says >= 1000 ms). The margin keeps the arrival gap above
+  /// the floor. Only applied to messages that have a floor.
+  final Duration rateMargin;
+
   final List<_Pending> _pending = [];
   final Map<String, DateTime> _lastSent = {};
   Timer? _timer;
@@ -68,6 +77,7 @@ class ZenithSendQueue {
     this.onSend,
     DateTime Function()? now,
     this.writeChunkSize = 20,
+    this.rateMargin = defaultRateMargin,
   }) : now = now ?? DateTime.now;
 
   /// Messages waiting to be sent.
@@ -154,7 +164,9 @@ class ZenithSendQueue {
   DateTime _eligibleAt(_Pending p) {
     final key = p.key;
     final last = key == null ? null : _lastSent[key];
-    return last == null ? DateTime.fromMillisecondsSinceEpoch(0) : last.add(p.minInterval);
+    if (last == null) return DateTime.fromMillisecondsSinceEpoch(0);
+    final floor = p.minInterval;
+    return last.add(floor > Duration.zero ? floor + rateMargin : floor);
   }
 
   void _pump() {

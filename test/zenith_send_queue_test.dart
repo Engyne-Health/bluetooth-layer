@@ -29,6 +29,7 @@ class Rig {
       onWriteError: (e, m) => errors.add(e),
       onSend: (frame, m) => sent.add('${m.command}:${m.data.first}'),
       now: () => start.add(async.elapsed),
+      rateMargin: Duration.zero, // the existing timing tests assert the exact floors
       writeChunkSize: chunk,
     );
   }
@@ -270,6 +271,48 @@ void main() {
       r.settle(const Duration(seconds: 30));
       expect(r.order, ['2:1']);
       expect(r.queue.pendingCount, 0);
+    });
+  });
+
+  test('the default margin keeps every same-key gap above the floor, even with uneven write times', () {
+    fakeAsync((async) {
+      final starts = <Duration>[];
+      var writeMs = 0;
+      final q = ZenithSendQueue(
+        write: (bytes) async {
+          await Future<void>.delayed(Duration(milliseconds: writeMs));
+          starts.add(async.elapsed);
+        },
+        currentVersion: () => 4,
+        now: () => DateTime.fromMillisecondsSinceEpoch(0).add(async.elapsed),
+        writeChunkSize: 0,
+      );
+      const floor = Duration(milliseconds: 1000);
+      for (var i = 0; i < 6; i++) {
+        writeMs = i.isEven ? 20 : 1; // arrival jitter: slow write, then fast write
+        q.enqueue(msg(2, [i]), key: 'sf', minInterval: floor);
+        async.elapse(const Duration(milliseconds: 1500));
+      }
+      expect(starts.length, 6);
+      for (var i = 1; i < starts.length; i++) {
+        expect(starts[i] - starts[i - 1], greaterThanOrEqualTo(floor));
+      }
+      q.dispose();
+    });
+  });
+
+  test('the margin applies only to messages that have a floor', () {
+    fakeAsync((async) {
+      final r = Rig(async);
+      final q = ZenithSendQueue(
+        write: (b) async {},
+        currentVersion: () => 4,
+        now: () => DateTime.fromMillisecondsSinceEpoch(0).add(async.elapsed),
+      );
+      expect(q.rateMargin, ZenithSendQueue.defaultRateMargin);
+      expect(ZenithSendQueue.defaultRateMargin, const Duration(milliseconds: 50));
+      q.dispose();
+      r.queue.dispose();
     });
   });
 

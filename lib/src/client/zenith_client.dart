@@ -91,6 +91,9 @@ class ZenithClientOptions {
   /// Bytes per host write (see [ZenithSendQueue.writeChunkSize]).
   final int writeChunkSize;
 
+  /// Extra gap on top of the spec's rate floors (see [ZenithSendQueue.rateMargin]).
+  final Duration rateMargin;
+
   /// ATT MTU to ask for after connecting; null skips the request.
   final int? requestMtu;
 
@@ -123,6 +126,7 @@ class ZenithClientOptions {
     this.likelyAnotherControllerAfter = 3,
     this.quickDropThreshold = const Duration(seconds: 3),
     this.writeChunkSize = 20,
+    this.rateMargin = ZenithSendQueue.defaultRateMargin,
     this.requestMtu = 185,
     this.syncTimeOnConnect = true,
     this.timeUnit = ZenithTimeUnit.seconds,
@@ -276,6 +280,7 @@ class ZenithClient {
       onSend: (frame, message) => _log('tx', {'hex': _hex(frame), 'message': '$message'}),
       now: _now,
       writeChunkSize: options.writeChunkSize,
+      rateMargin: options.rateMargin,
     );
   }
 

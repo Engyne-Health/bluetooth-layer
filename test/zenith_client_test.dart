@@ -15,7 +15,7 @@ class Harness {
   final DateTime start = DateTime.utc(2026, 12, 2, 10);
   late final ZenithClient client;
 
-  Harness(this.async, {ZenithClientOptions options = const ZenithClientOptions()}) {
+  Harness(this.async, {ZenithClientOptions options = const ZenithClientOptions(rateMargin: Duration.zero)}) {
     client = ZenithClient(
       transport: t,
       options: options,

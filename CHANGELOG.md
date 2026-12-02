@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- **Rate-floor margin:** `ZenithSendQueue.rateMargin` (default 50 ms, `ZenithClientOptions.rateMargin`) is added to every rate
+  floor. The queue stamped a send when the write started, but the glasses measure the gap between frames *arriving*, so
+  switch fields could land 996-999 ms apart and trip the simulator's 'limits it to 1000 ms or more' warning. Set it to
+  `Duration.zero` to get the exact spec floors.
+
 ## 0.4.0
 
 - **Web simulator**, like ActiveLook's: `dart run tool/zenith_simulator/server.dart` serves a browser page (port 8788)
