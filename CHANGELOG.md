@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+- **Web simulator**, like ActiveLook's: `dart run tool/zenith_simulator/server.dart` serves a browser page (port 8788)
+  that shows the virtual glasses (640 x 480 display, remote buttons, battery, drop link, clear, warnings, raw TX/RX
+  frame log), relaying over WebSockets (`/ws/app`, `/ws/viewer`) to the app.
+- `ZenithSimulatorTransport`: a `ZenithTransport` that talks to the simulator over a WebSocket (`uriFor(host:)`,
+  with a clear "start the simulator" error when it is not running).
+- `ZenithVirtualDevice`: the glasses behaviour extracted from `ZenithVirtualGlasses` into plain Dart (`receive`,
+  `remoteEvent`, `pressRemote`, `setBattery`, `clearDisplay`, `linkUp` / `linkDown`, `reset`, `stateToJson`).
+  `ZenithVirtualGlasses` now wraps it; its public API is unchanged.
+- `ZenithSimulatorServer`, and a Dart-VM-only barrel `package:zenith_sdk/zenith_sdk_core.dart` with no Flutter
+  imports so the server runs with `dart run`.
+- Dependency: `web_socket_channel`. `ZenithVirtualState` uses `package:meta` instead of Flutter's foundation.
+
 ## 0.3.0
 
 - `ZenithVirtualGlasses`: a software stand-in for the glasses. It is a `ZenithTransport`, so the real `ZenithClient`

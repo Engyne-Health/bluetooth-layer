@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Engyne Active Glasses Simulator</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    background: #111;
+    color: #ccc;
+    font-family: -apple-system, Segoe UI, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px;
+  }
+  h1 { font-size: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #888; margin: 0 0 12px; }
+  #status { font-size: 12px; margin-bottom: 4px; }
+  #status.connected { color: #4caf50; }
+  #status.waiting { color: #ffb74d; }
+  #status.offline { color: #e05a4e; }
+  #caption { font-size: 12px; color: #888; margin-bottom: 10px; }
+  #screen-wrap {
+    background: #000;
+    border: 2px solid #333;
+    border-radius: 6px;
+    box-shadow: 0 0 40px rgba(0,0,0,0.6);
+  }
+  canvas { display: block; }
+  #controls { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; width: 640px; }
+  button {
+    padding: 8px 14px; font-size: 13px; font-weight: 600; color: #ccc; background: #222;
+    border: 1px solid #444; border-radius: 6px; cursor: pointer;
+  }
+  button:hover { background: #2c2c2c; }
+  button:active { background: #383838; }
+  label { font-size: 12px; color: #aaa; user-select: none; }
+  input[type=range] { vertical-align: middle; }
+  #stats { margin-top: 10px; font-size: 12px; color: #888; width: 640px; }
+  #warnings {
+    margin-top: 10px; width: 624px; padding: 8px; font-size: 12px; color: #ffcc80;
+    background: rgba(255,183,77,0.10); border: 1px solid #ffb74d; border-radius: 4px; display: none;
+  }
+  #warnings div { margin: 2px 0; }
+  #log {
+    margin-top: 12px; width: 624px; max-height: 340px; overflow-y: auto; background: #1a1a1a;
+    border: 1px solid #333; border-radius: 4px; font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px; padding: 8px; color: #888;
+  }
+  #log div { margin-bottom: 3px; white-space: pre-wrap; word-break: break-all; }
+  #log .app { color: #8ab4f8; }
+  #log .dev { color: #81c995; }
+  #log .note { color: #aaa; font-style: italic; }
+  #note { margin-top: 12px; width: 640px; font-size: 11px; color: #666; }
+</style>
+</head>
+<body>
+<h1>Engyne Active Glasses Simulator</h1>
+<div id="status" class="offline">Connecting to the simulator server...</div>
+<div id="caption"></div>
+<div id="screen-wrap"><canvas id="screen" width="640" height="480"></canvas></div>
+<div id="controls">
+  <button id="left">Left remote</button>
+  <button id="right">Right remote</button>
+  <button id="clear">Clear display</button>
+  <button id="drop">Drop link</button>
+  <label>Battery <input id="battery" type="range" min="1" max="100" value="80" />
+    <span id="battery-val">80</span>%</label>
+  <label><input id="charging" type="checkbox" /> Charging</label>
+</div>
+<div id="stats"></div>
+<div id="warnings"></div>
+<div id="log"></div>
+<div id="note">
+  Draws what the app sent into a 640 x 480 Default-mode layout. Module sizes come from the protocol page; their
+  positions are invented, and the turn icons are generic glyphs. It does not show how the real glasses render it.
+</div>
+
+<script>
+'use strict';
+// ---- Layout data (sizes from the Zenith BLE protocol page, section 0x09) --------------------------------------
+const MODULES = {
+  0x00: [188, 24],  0x01: [114, 46],  0x02: [114, 46], 0x03: [114, 46], 0x04: [114, 46],
+  0x05: [100, 45],  0x06: [400, 38],  0x07: [24, 272], 0x08: [250, 80], 0x09: [74, 36],
+  0x0A: [22, 220],  0x0B: [220, 36],  0x0C: [640, 164], 0x0D: [27, 27], 0x0E: [150, 120],
+  0x0F: [266, 100], 0x10: [150, 100], 0x11: [150, 100],
+};
+const NAV_W = 130, NAV_H = 80;
+const POPUP_LIFE = 5000, POPUP_FADE = 1000;
+const MODE_NAMES = ['Default', 'Gauge', 'Minimal'];
+const C = {
+  screen: '#05080A', slot: '#101A22', border: '#2B3A47', text: '#EAF2F8', muted: '#8FA3B3',
+  route: '#6F8296', passed: '#3DDC84', accent: '#4FC3F7', warn: '#FFB74D', bad: '#FF6B6B',
+};
+
+// ---- Connection ------------------------------------------------------------------------------------------------
+const statusEl = document.getElementById('status');
+let ws = null;
+let latest = null;        // last state object from the server
+let appConnected = false;
+let receivedAtPerf = 0;   // performance.now() when `latest` arrived, to tick the clock between pushes
+
+function connect() {
+  ws = new WebSocket('ws://' + location.host + '/ws/viewer');
+  ws.onopen = () => setStatus();
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type !== 'state') return;
+    latest = msg.state;
+    appConnected = msg.appConnected;
+    receivedAtPerf = performance.now();
+    setStatus();
+    renderPanels();
+    draw();
+  };
+  ws.onclose = () => { ws = null; setStatus(); setTimeout(connect, 1000); };
+  ws.onerror = () => { try { ws.close(); } catch (_) {} };
+}
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function setStatus() {
+  if (!ws || ws.readyState !== 1) {
+    statusEl.className = 'offline';
+    statusEl.textContent = 'Simulator server not reachable - retrying...';
+  } else if (appConnected) {
+    statusEl.className = 'connected';
+    statusEl.textContent = 'App connected';
+  } else {
+    statusEl.className = 'waiting';
+    statusEl.textContent = 'Waiting for the app to connect (run the app with the fake Active Glasses flag on)';
+  }
+}
+
+// The unit's clock now, estimated from the server's time at the last push.
+function nowMs() { return latest ? latest.serverNowMs + (performance.now() - receivedAtPerf) : Date.now(); }
+
+// ---- Controls --------------------------------------------------------------------------------------------------
+document.getElementById('left').onclick = () => send({ type: 'remote', button: 'left' });
+document.getElementById('right').onclick = () => send({ type: 'remote', button: 'right' });
+document.getElementById('clear').onclick = () => send({ type: 'clear' });
+document.getElementById('drop').onclick = () => send({ type: 'drop' });
+const batteryEl = document.getElementById('battery');
+const chargingEl = document.getElementById('charging');
+function sendBattery() {
+  document.getElementById('battery-val').textContent = batteryEl.value;
+  send({ type: 'battery', percent: Number(batteryEl.value), charging: chargingEl.checked });
+}
+batteryEl.oninput = sendBattery;
+chargingEl.onchange = sendBattery;
+
+// ---- Panels: caption, stats, warnings, log ---------------------------------------------------------------------
+function two(n) { return String(n).padStart(2, '0'); }
+function stamp(ms) {
+  const t = new Date(ms);
+  return two(t.getHours()) + ':' + two(t.getMinutes()) + ':' + two(t.getSeconds()) + '.' + String(t.getMilliseconds()).padStart(3, '0');
+}
+function renderPanels() {
+  const s = latest;
+  if (!s) return;
+  const mode = Math.min(Math.max(s.uiMode, 0), 2);
+  document.getElementById('caption').textContent =
+    'UI mode ' + MODE_NAMES[mode] + ' (' + mode + ')' + (mode === 0 ? '' : ' - this view draws the Default layout; Gauge shows the dashboard fields') +
+    '  -  brightness ' + s.brightness + '%  -  battery ' + s.battery + '%' + (s.charging ? ' charging' : '');
+  if (document.activeElement !== batteryEl) {
+    batteryEl.value = s.battery;
+    document.getElementById('battery-val').textContent = s.battery;
+  }
+  chargingEl.checked = s.charging;
+  document.getElementById('stats').textContent =
+    'link ' + (s.linked ? 'up' : 'down') + '  -  ' + s.framesReceived + ' frames, ' + s.bytesReceived +
+    ' bytes from the app  -  ' + s.crcErrors + ' CRC errors  -  ' + s.warnings.length + ' warnings';
+  const w = document.getElementById('warnings');
+  if (s.warnings.length === 0) {
+    w.style.display = 'none';
+  } else {
+    w.style.display = 'block';
+    w.replaceChildren();
+    const head = document.createElement('div');
+    head.textContent = 'Warnings (newest first)';
+    head.style.fontWeight = '600';
+    w.appendChild(head);
+    s.warnings.slice(-30).reverse().forEach((m) => {
+      const d = document.createElement('div');
+      d.textContent = '• ' + m;
+      w.appendChild(d);
+    });
+  }
+  const log = document.getElementById('log');
+  log.replaceChildren();
+  s.log.slice().reverse().forEach((e) => {
+    const d = document.createElement('div');
+    const arrow = e.direction === 'fromApp' ? 'app -> glasses' : e.direction === 'toApp' ? 'glasses -> app' : 'note';
+    d.className = e.direction === 'fromApp' ? 'app' : e.direction === 'toApp' ? 'dev' : 'note';
+    d.textContent = stamp(e.timeMs) + ' ' + arrow + '  ' + e.summary + (e.hex ? '\n    ' + e.hex : '');
+    log.appendChild(d);
+  });
+}
+
+// ---- Drawing ---------------------------------------------------------------------------------------------------
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const FONT = '-apple-system, Segoe UI, sans-serif';
+
+function placement(s, id) {
+  const mode = String(Math.min(Math.max(s.uiMode, 0), 2));
+  const over = s.layout[mode] && s.layout[mode][String(id)];
+  return over || s.layoutDefaults[String(id)] || { visible: false, x: 0, y: 0 };
+}
+function box(x, y, w, h, stroke, fill) {
+  ctx.fillStyle = fill || C.slot;
+  ctx.strokeStyle = stroke || C.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 3);
+  ctx.fill();
+  ctx.stroke();
+}
+// Text that shrinks to fit [maxW] (down to a floor) and then gets an ellipsis, like a fixed-size module would clip it.
+function fitText(str, x, y, maxW, size, weight, color, baseline) {
+  let px = size;
+  ctx.font = weight + ' ' + px + 'px ' + FONT;
+  while (ctx.measureText(str).width > maxW && px > size * 0.6) {
+    px -= 1;
+    ctx.font = weight + ' ' + px + 'px ' + FONT;
+  }
+  let out = str;
+  while (out.length > 1 && ctx.measureText(out).width > maxW) out = out.slice(0, -2) + '…';
+  ctx.fillStyle = color;
+  ctx.textBaseline = baseline || 'alphabetic';
+  ctx.fillText(out, x, y);
+  return ctx.measureText(out).width;
+}
+// Greedy word wrap into at most [maxLines] lines inside [maxW].
+function wrapLines(str, maxW, maxLines) {
+  const words = String(str).split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const trial = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(trial).width <= maxW || !cur) cur = trial; else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) {
+    lines.length = maxLines;
+    lines[maxLines - 1] = lines[maxLines - 1].replace(/.?$/, '…');
+  }
+  return lines;
+}
+
+function elapsedText(s, now) {
+  let seconds = s.elapsedSeconds;
+  if (s.activityState === 'started' && s.activityReceivedAtMs != null) {
+    const extra = Math.floor((now - s.activityReceivedAtMs) / 1000);
+    if (extra > 0) seconds += extra;
+  }
+  return Math.floor(seconds / 3600) + ':' + two(Math.floor(seconds % 3600 / 60)) + ':' + two(seconds % 60);
+}
+function deviceClock(s, now) {
+  if (s.syncedUnixTime == null || s.timeSyncedAtMs == null) return null;
+  const base = s.syncedUnixTime > 100000000000 ? s.syncedUnixTime : s.syncedUnixTime * 1000; // seconds or ms
+  const t = new Date(base + (now - s.timeSyncedAtMs));
+  return two(t.getUTCHours()) + ':' + two(t.getUTCMinutes()) + 'Z';
+}
+
+function rideSlot(s, index, p) {
+  const [w, h] = MODULES[0x01 + index];
+  box(p.x, p.y, w, h);
+  let label = '', unit = '', value = '';
+  if (index < s.switchFields.length) {
+    const f = s.switchFields[index];
+    label = f.name; unit = f.unit; value = f.value;
+  } else if (s.switchFields.length === 0 && index < s.fieldValues.length) {
+    label = 'F' + (index + 1);
+    value = s.fieldValues[index] || '';
+  }
+  fitText(label, p.x + 6, p.y + 14, w - 12, 10, '400', C.muted);
+  const shown = value === '' ? '--' : value;
+  const vw = fitText(shown, p.x + 6, p.y + h - 9, w - 12 - (unit ? 30 : 0), 22, '700', C.text);
+  if (unit) fitText(unit, p.x + 6 + vw + 4, p.y + h - 9, Math.max(w - 16 - vw, 10), 10, '400', C.muted);
+}
+
+function infoBar(s, now, p) {
+  const [w, h] = MODULES[0x05];
+  box(p.x, p.y, w, h);
+  const glyph = s.activityState === 'started' ? '▶' : s.activityState === 'paused' ? '⏸' : '■';
+  fitText(glyph + ' ' + elapsedText(s, now), p.x + 6, p.y + 20, w - 12, 16, '700', C.text);
+  fitText((deviceClock(s, now) || '--:--') + ' · ' + s.battery + '%', p.x + 6, p.y + 38, w - 12, 11, '400', C.muted);
+}
+
+function indicatorBar(s, p) {
+  const [w, h] = MODULES[0x07];
+  box(p.x, p.y, w, h);
+  const pct = Math.min(Math.max(s.progressPercent || 0, 0), 100);
+  ctx.fillStyle = C.accent;
+  const fh = Math.round((h - 2) * pct / 100);
+  ctx.fillRect(p.x + 1, p.y + h - 1 - fh, w - 2, fh);
+}
+
+function banner(x, y, w, h, text, color, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+  ctx.fillStyle = color + '2E';
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = '700 18px ' + FONT;
+  ctx.textAlign = 'center';
+  let out = text;
+  while (out.length > 1 && ctx.measureText(out).width > w - 16) out = out.slice(0, -2) + '…';
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(out, x + w / 2, y + h / 2 + 1);
+  ctx.restore();
+}
+
+function routeMap(s, x, y) {
+  ctx.strokeStyle = C.border;
+  ctx.strokeRect(x + 0.5, y + 0.5, NAV_W, NAV_H);
+  const pts = s.routePoints;
+  if (!pts.length) return;
+  const trace = (list) => {
+    ctx.beginPath();
+    list.forEach((q, i) => (i === 0 ? ctx.moveTo(x + q[0], y + q[1]) : ctx.lineTo(x + q[0], y + q[1])));
+    ctx.stroke();
+  };
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = C.route;
+  trace(pts);
+  const passed = Math.min(Math.max(s.passedCount, 0), pts.length);
+  if (passed >= 2) { ctx.strokeStyle = C.passed; trace(pts.slice(0, passed)); }
+  const m = s.lastPassed || (passed > 0 ? pts[passed - 1] : pts[0]);
+  ctx.beginPath();
+  ctx.arc(x + m[0], y + m[1], 4, 0, Math.PI * 2);
+  ctx.fillStyle = C.text;
+  ctx.fill();
+  ctx.strokeStyle = C.accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+
+function navModule(s, p) {
+  const [w, h] = MODULES[0x0F];
+  box(p.x, p.y, w, h, s.navActive ? C.accent : C.border);
+  routeMap(s, p.x + 6, p.y + 6);
+  const tx = p.x + 6 + NAV_W + 8;
+  const tw = w - (tx - p.x) - 6;
+  let ty = p.y + 20;
+  if (s.turnText) {
+    ctx.font = '700 12px ' + FONT;
+    wrapLines(s.turnText, tw, 2).forEach((line) => { fitText(line, tx, ty, tw, 12, '700', C.text); ty += 15; });
+  }
+  if (s.positionText) { fitText(s.positionText, tx, ty, tw, 11, '400', C.muted); ty += 14; }
+  if (s.routeText) fitText(s.routeText, tx, ty, tw, 11, '400', C.muted);
+}
+
+function glyphFor(name) {
+  if (!name) return { ch: '?', deg: 0 };
+  if (name.indexOf('uturn') >= 0 || name.indexOf('Uturn') >= 0) return { ch: '↶', deg: 0 };
+  if (name.indexOf('roundabout') === 0 || name.indexOf('rotary') === 0) return { ch: '⟳', deg: 0 };
+  if (name.indexOf('arrive') === 0 || name === 'flag') return { ch: '⚑', deg: 0 };
+  if (name === 'close') return { ch: '✕', deg: 0 };
+  if (name === 'invalid') return { ch: '⊘', deg: 0 };
+  let deg = 0;
+  if (name.indexOf('SharpLeft') >= 0) deg = -135;
+  else if (name.indexOf('SlightLeft') >= 0) deg = -45;
+  else if (name.indexOf('Left') >= 0) deg = -90;
+  else if (name.indexOf('SharpRight') >= 0) deg = 135;
+  else if (name.indexOf('SlightRight') >= 0) deg = 45;
+  else if (name.indexOf('Right') >= 0) deg = 90;
+  return { ch: '↑', deg };
+}
+
+function directionPrompt(s, p) {
+  if (s.turnIconId == null) return;
+  const [w, h] = MODULES[0x09];
+  box(p.x, p.y, w, h);
+  const name = s.turnIconName && s.turnIconName.indexOf('unknown') !== 0 ? s.turnIconName : null;
+  const g = glyphFor(name);
+  ctx.save();
+  ctx.translate(p.x + 18, p.y + h / 2);
+  ctx.rotate(g.deg * Math.PI / 180);
+  ctx.font = '26px ' + FONT;
+  ctx.fillStyle = C.text;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(g.ch, 0, 0);
+  ctx.restore();
+  ctx.textAlign = 'left';
+  fitText('#' + s.turnIconId, p.x + 36, p.y + 15, w - 40, 8, '400', C.muted);
+  fitText(name || 'unknown', p.x + 36, p.y + 27, w - 40, 8, '400', C.muted);
+}
+
+function gauge(id, value, p, moduleId) {
+  const [w, h] = MODULES[moduleId];
+  box(p.x, p.y, w, h);
+  ctx.textAlign = 'center';
+  fitText('field ' + id, p.x + w / 2, p.y + 38, w - 12, 16, '400', C.text);
+  fitText(Number(value).toFixed(1), p.x + w / 2, p.y + 62, w - 12, 16, '400', C.text);
+  ctx.textAlign = 'left';
+}
+
+function draw() {
+  const s = latest;
+  ctx.clearRect(0, 0, 640, 480);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = C.screen;
+  ctx.fillRect(0, 0, 640, 480);
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, 638, 478);
+  ctx.lineWidth = 1;
+  if (!s) {
+    ctx.fillStyle = C.muted;
+    ctx.font = '16px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText('Waiting for the simulator server...', 320, 240);
+    ctx.textAlign = 'left';
+    return;
+  }
+  const now = nowMs();
+  // Brightness dims the whole unit (never fully dark, so the page stays readable).
+  ctx.save();
+  ctx.globalAlpha = Math.min(Math.max(0.25 + 0.75 * s.brightness / 100, 0.25), 1);
+  ctx.textAlign = 'left';
+  for (let i = 0; i < 4; i++) { const p = placement(s, 0x01 + i); if (p.visible) rideSlot(s, i, p); }
+  { const p = placement(s, 0x05); if (p.visible) infoBar(s, now, p); }
+  { const p = placement(s, 0x07); if (p.visible) indicatorBar(s, p); }
+  if (s.activityState === 'paused') {
+    const p = placement(s, 0x0D);
+    if (p.visible) {
+      ctx.fillStyle = C.warn;
+      ctx.beginPath();
+      ctx.arc(p.x + 13.5, p.y + 13.5, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = C.screen;
+      ctx.fillRect(p.x + 9, p.y + 8, 3.5, 11);
+      ctx.fillRect(p.x + 15, p.y + 8, 3.5, 11);
+    }
+  }
+  if (s.battery <= 15 && !s.charging) {
+    const p = placement(s, 0x00);
+    if (p.visible) banner(p.x, p.y, 188, 24, 'LOW BATTERY', C.bad);
+  }
+  { const p = placement(s, 0x0F); if (p.visible) navModule(s, p); }
+  { const p = placement(s, 0x09); if (p.visible) directionPrompt(s, p); }
+  if (s.uiMode === 1 && s.dashboard) {
+    const l = placement(s, 0x10); if (l.visible) gauge(s.dashboard.leftFieldId, s.dashboard.leftValue, l, 0x10);
+    const r = placement(s, 0x11); if (r.visible) gauge(s.dashboard.rightFieldId, s.dashboard.rightValue, r, 0x11);
+  }
+  const rem = s.aiReminder;
+  if (rem && now - rem.shownAtMs < POPUP_LIFE) {
+    const p = placement(s, 0x08);
+    if (p.visible) {
+      const arrow = ['', '▲', '▼'][Math.min(Math.max(rem.status, 0), 2)];
+      banner(p.x, p.y, 250, 80, ((rem.name || '') + ' ' + (rem.value || '') + ' ' + arrow).trim(), C.accent);
+    }
+  }
+  const pop = s.popup;
+  if (pop) {
+    const age = now - pop.shownAtMs;
+    if (age < POPUP_LIFE) {
+      const p = placement(s, 0x06);
+      if (p.visible) banner(p.x, p.y, 400, 38, pop.text, C.passed, age > POPUP_LIFE - POPUP_FADE ? Math.max((POPUP_LIFE - age) / POPUP_FADE, 0) : 1);
+    }
+  }
+  ctx.restore();
+}
+
+// Redraw a few times a second so the clock ticks and popups fade between server pushes.
+setInterval(() => { if (latest) draw(); }, 100);
+draw();
+setStatus();
+connect();
+</script>
+</body>
+</html>

@@ -1,15 +1,62 @@
 # Virtual glasses
 
-`ZenithVirtualGlasses` is a software stand-in for a pair of Zenith-protocol glasses, so an app can be built and
-tested without hardware: on an emulator, in widget tests and in CI. `ZenithGlassesSimulatorView` draws what the
-virtual unit has been told.
+A software stand-in for a pair of Zenith-protocol glasses, so an app can be built and tested without hardware: on an
+emulator (which has no Bluetooth), in widget tests and in CI. There are two ways to use it, over one shared core:
 
-There is no WebSocket, browser or separate process: it is a Dart object plus a Flutter widget, in this package.
+| | In-process | Web simulator (like ActiveLook's) |
+|---|---|---|
+| Class / tool | `ZenithVirtualGlasses` + `ZenithGlassesSimulatorView` | `tool/zenith_simulator/server.dart` + `ZenithSimulatorTransport` |
+| Where the picture is | A Flutter widget inside the app or the probe | **A separate browser page**, http://localhost:8788 |
+| Where the virtual unit runs | In the app's process | In the simulator server process |
+| Best for | Tests, the probe's Simulator tab | Developing the real app on an emulator or phone |
+
+Both wrap `ZenithVirtualDevice`, the actual glasses behaviour, in plain Dart (no Flutter, no Bluetooth, no sockets):
+bytes in, notify chunks out, a `ZenithVirtualState` kept. That is also why the rules below apply to both.
+
+## The web simulator (separate browser page)
+
+This is the one to use when developing Engyne itself: it works exactly like ActiveLook's simulator.
+
+```
+ app (emulator/phone)                     simulator server (dart run)                 browser tab
+ ZenithClient                              ZenithVirtualDevice                          viewer.html
+   -> ZenithSimulatorTransport  ws /ws/app  <-> relay  <-- state JSON --  ws /ws/viewer  -> 640x480 canvas,
+      write {type:'write',hex}  ---------->   decode, answer, check rules                    controls, warnings,
+      notify {type:'notify',hex} <---------                                                 raw TX/RX log
+```
+
+1. Start the server from the package root: `dart run tool/zenith_simulator/server.dart` (port **8788**, ActiveLook's
+   uses 8787). It prints `Zenith glasses simulator listening on http://localhost:8788`.
+2. Open http://localhost:8788: this is the glasses screen (waiting until an app connects).
+3. Run the app with `ZenithSimulatorTransport(uri: ZenithSimulatorTransport.uriFor(host: ...))` as its transport,
+   behind a debug-only flag. On the Android emulator use host `10.0.2.2` (the emulator's alias for the host machine);
+   on Windows desktop or Chrome use `localhost`.
+4. Connect and run as normal. The page shows what the app sends; its buttons act on the unit: **Left / Right remote**
+   (press and release sent to the app), **battery slider and charging**, **Drop link** (the app sees the glasses leave
+   range and its reconnect logic kicks in), **Clear display**. A badge shows whether an app is connected.
+
+Server details: `GET /` serves the page; `/ws/app` is the app (one at a time; a new connection replaces the old and
+resets the unit to power-on state); `/ws/viewer` is any number of browser tabs, sent
+`{"type":"state","appConnected":bool,"state":{...}}` after every change. The app sends
+`{"type":"write","hex":"..."}` and receives `{"type":"notify","hex":"..."}` (the notify chunks, at most 17 bytes
+each). The viewer sends `{"type":"remote","button":"left"|"right"}`,
+`{"type":"battery","percent":n,"charging":b}`, `{"type":"clear"}` and `{"type":"drop"}`. The server does no
+interpretation itself: it hosts and relays, and `ZenithVirtualDevice` does the rest. If the server is not running,
+`connect` fails with "Start it: dart run tool/zenith_simulator/server.dart".
+
+`ZenithSimulatorServer` (in `package:zenith_sdk/zenith_sdk_core.dart`, a Dart-VM-only barrel with no Flutter) is the
+same server as a class, for tests: `ZenithSimulatorServer(viewerHtml: ..., port: 0)`, then `start()` and `boundPort`.
+
+## The in-process version
+
+`ZenithVirtualGlasses` is a software stand-in in the same process as the app. `ZenithGlassesSimulatorView` draws what
+the virtual unit has been told, as a Flutter widget.
 
 ## How it works
 
 ```
  your app --> ZenithClient --> ZenithVirtualGlasses.transport (a ZenithTransport)
+                                   |  wraps ZenithVirtualDevice (the same core the web simulator uses):
                                    |  decodes every frame (CRC-checked, split writes reassembled)
                                    |  answers get-device-info with real frames in <= 17-byte notify chunks
                                    |  checks the spec's rules, records violations as warnings
@@ -76,9 +123,10 @@ Treat a clean virtual run as "the data is right", never as "it will look right o
 
 ## How an app uses it
 
-- **Development:** point the app's glasses code at `glasses.transport` instead of `FlutterReactiveBleTransport`
-  behind a debug-only flag (`kDebugMode`), and show `ZenithGlassesSimulatorView` in a debug panel. Nothing remotely
-  controlled may be able to turn this on in a release build.
+- **Development of the real app:** use the web simulator above (a separate browser page, like ActiveLook's). Point
+  the app's glasses code at `ZenithSimulatorTransport` instead of `FlutterReactiveBleTransport` behind a
+  debug-only flag (`kDebugMode`). Nothing remotely controlled may be able to turn this on in a release build.
+  Showing `ZenithGlassesSimulatorView` inside an app is possible but not how Engyne uses it.
 - **Tests:** drive the app against `ZenithVirtualGlasses(now: ...)` with an injected clock, then assert on
   `glasses.state.value` (fields, route, popups, warnings). An empty `warnings` list is a good assertion for a whole
   ride.

@@ -10,7 +10,7 @@ Pure Dart/Flutter library for the Bluetooth LE protocol spoken by Zenith-protoco
 | Protocol | `ZenithProtocol`, `ZenithNavIcon`, `ZenithModules`, `ZenithFieldId` (constants); `ZenithCrc16`, `ZenithFrame.encode`, `ZenithFrameDecoder` (reassembles the device's 17-byte notify packets, resyncs after garbage, drops bad CRCs); `ZenithMessages` builders (host to device) and `ZenithMessages.parse` (device to host) |
 | Transport | `ZenithTransport` (scan, one GATT link, notify, write); `FlutterReactiveBleTransport` (real); `FakeZenithTransport` (tests and simulators: records writes, injects notify chunks, failures, drops, and can play a scripted device) |
 | Client | `ZenithClient`: connect, discover, subscribe, version handshake, time sync, device-info streams, button events, reconnect with backoff, a rate-limited coalescing outbox (`ZenithSendQueue`) and a data-shaped API (`setFields`, `setProgress`, `setActivityTime`, `sendRoute`, `setPassed`, `showTurn`, `showPopup`, `setBrightness`, `setUiMode`, `setLayout`, `sendRaw`, ...) |
-| Virtual glasses | `ZenithVirtualGlasses` (a `ZenithTransport` that behaves like a unit in range, checks the spec's rules and keeps what it was told) and `ZenithGlassesSimulatorView` (draws it); see `docs/virtual-glasses.md` |
+| Virtual glasses | `ZenithVirtualDevice` (the behaviour, plain Dart), `ZenithVirtualGlasses` (in-process `ZenithTransport`) and `ZenithGlassesSimulatorView` (Flutter widget); and the **web simulator**: `tool/zenith_simulator/server.dart`, `ZenithSimulatorServer`, `ZenithSimulatorTransport`; see `docs/virtual-glasses.md` |
 | Probe | `example/`: a developer app to scan, connect, send any command and read the raw frame log (see below) |
 
 ## Usage
@@ -65,6 +65,25 @@ final client = ZenithClient(transport: glasses.transport);
 await client.connect(glasses.deviceId);
 // show ZenithGlassesSimulatorView(glasses: glasses) in a debug panel; assert on glasses.state.value in tests
 ```
+
+### Web simulator (a separate browser page)
+
+Like ActiveLook's: a local server hosts the virtual glasses and a viewer page, and the app talks to it over a
+WebSocket instead of Bluetooth. Works on an emulator.
+
+```
+dart run tool/zenith_simulator/server.dart        # then open http://localhost:8788
+```
+
+```dart
+// debug builds only: the Android emulator reaches the host as 10.0.2.2
+final transport = ZenithSimulatorTransport(uri: ZenithSimulatorTransport.uriFor(host: '10.0.2.2'));
+final client = ZenithClient(transport: transport);
+```
+
+The page shows the 640 x 480 display, remote buttons, battery, drop-link and clear controls, the spec-rule warnings and
+the raw TX/RX frames. The pure-Dart pieces (`ZenithVirtualDevice`, `ZenithSimulatorServer`) are in
+`package:zenith_sdk/zenith_sdk_core.dart`.
 
 It proves the app uses the protocol correctly, not how the real glasses draw it. Read `docs/virtual-glasses.md`.
 
