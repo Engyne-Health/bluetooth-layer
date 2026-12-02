@@ -6,6 +6,7 @@ import 'screens/device_screen.dart';
 import 'screens/log_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/scan_screen.dart';
+import 'screens/simulator_screen.dart';
 
 void main() => runApp(const ProbeApp());
 
@@ -35,6 +36,7 @@ class _ProbeAppState extends State<ProbeApp> {
       CommandsScreen(controller: controller),
       LogScreen(controller: controller),
       NotesScreen(controller: controller),
+      const SimulatorScreen(),
     ];
     return MaterialApp(
       title: 'Zenith Probe',
@@ -56,6 +58,7 @@ class _ProbeAppState extends State<ProbeApp> {
             NavigationDestination(icon: Icon(Icons.terminal), label: 'Commands'),
             NavigationDestination(icon: Icon(Icons.list_alt), label: 'Log'),
             NavigationDestination(icon: Icon(Icons.edit_note), label: 'Notes'),
+            NavigationDestination(icon: Icon(Icons.smart_display), label: 'Simulator'),
           ],
         ),
       ),

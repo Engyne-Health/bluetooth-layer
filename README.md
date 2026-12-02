@@ -10,6 +10,7 @@ Pure Dart/Flutter library for the Bluetooth LE protocol spoken by Zenith-protoco
 | Protocol | `ZenithProtocol`, `ZenithNavIcon`, `ZenithModules`, `ZenithFieldId` (constants); `ZenithCrc16`, `ZenithFrame.encode`, `ZenithFrameDecoder` (reassembles the device's 17-byte notify packets, resyncs after garbage, drops bad CRCs); `ZenithMessages` builders (host to device) and `ZenithMessages.parse` (device to host) |
 | Transport | `ZenithTransport` (scan, one GATT link, notify, write); `FlutterReactiveBleTransport` (real); `FakeZenithTransport` (tests and simulators: records writes, injects notify chunks, failures, drops, and can play a scripted device) |
 | Client | `ZenithClient`: connect, discover, subscribe, version handshake, time sync, device-info streams, button events, reconnect with backoff, a rate-limited coalescing outbox (`ZenithSendQueue`) and a data-shaped API (`setFields`, `setProgress`, `setActivityTime`, `sendRoute`, `setPassed`, `showTurn`, `showPopup`, `setBrightness`, `setUiMode`, `setLayout`, `sendRaw`, ...) |
+| Virtual glasses | `ZenithVirtualGlasses` (a `ZenithTransport` that behaves like a unit in range, checks the spec's rules and keeps what it was told) and `ZenithGlassesSimulatorView` (draws it); see `docs/virtual-glasses.md` |
 | Probe | `example/`: a developer app to scan, connect, send any command and read the raw frame log (see below) |
 
 ## Usage
@@ -56,6 +57,17 @@ full 128-bit UUID. So there are three strategies and the probe shows which works
 2. `nameOrUuid16`: unfiltered; accept the 16-bit UUID, the 128-bit UUID or the name `C01`.
 3. `macPrefix`: unfiltered; accept MAC prefix `50:C0:F0` (device id on Android; manufacturer data on both).
 
+## Virtual glasses (no hardware)
+
+```dart
+final glasses = ZenithVirtualGlasses();
+final client = ZenithClient(transport: glasses.transport);
+await client.connect(glasses.deviceId);
+// show ZenithGlassesSimulatorView(glasses: glasses) in a debug panel; assert on glasses.state.value in tests
+```
+
+It proves the app uses the protocol correctly, not how the real glasses draw it. Read `docs/virtual-glasses.md`.
+
 ## The probe app (`example/`)
 
 A throwaway developer tool for working through the open protocol questions on a real unit. Never shipped in
@@ -74,7 +86,8 @@ Tabs: **Scan** (strategy picker, raw adverts with UUIDs and manufacturer data), 
 info, per-type info requests), **Commands** (one tap sends one frame: switch fields, field values, activity,
 navigation with canned routes and an icon picker, brightness/volume/UI mode/display status/time sync, layout,
 virtual buttons, AI reminder, raw hex, a protocol-version-3 toggle and a time-unit toggle), **Log** (raw TX/RX hex,
-decoded frames, CRC errors; copy to clipboard) and **Notes** (saved on the phone). Work through
+decoded frames, CRC errors; copy to clipboard), **Notes** (saved on the phone) and **Simulator** (a client
+against the virtual glasses, with a demo ride; works on an emulator). Work through
 `docs/probe-checklist.md`.
 
 The Android build uses compileSdk 37 and AGP 9.4.1 because `reactive_ble_mobile` requires SDK 37.

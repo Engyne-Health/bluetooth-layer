@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- `ZenithVirtualGlasses`: a software stand-in for the glasses. It is a `ZenithTransport`, so the real `ZenithClient`
+  runs against it unchanged. Answers get-device-info with real CRC-checked frames in 17-byte notify chunks, decodes
+  every frame written to it (reassembling split writes) into a `ZenithVirtualState`, checks the spec's rules and
+  records violations as warnings, honours the protected commands on a version mismatch, and offers `pressRemote`,
+  `setBattery`, `setConnected` (out of range / back) and `clearDisplay`.
+- `ZenithGlassesSimulatorView`: a widget drawing the virtual unit (640 x 480, Default UI mode) with controls, the
+  warnings and the frame log. Layout positions are invented; sizes are from the page.
+- `ZenithVirtualLayout`, `zenithNavIconName` and `zenithNavIconNames`.
+- `example/`: a Simulator tab that runs a client against the virtual unit, with a demo ride.
+- `docs/virtual-glasses.md`.
+
 ## 0.2.0
 
 - Transport seam: `ZenithTransport`, `FlutterReactiveBleTransport` (flutter_reactive_ble 5.6.0), and

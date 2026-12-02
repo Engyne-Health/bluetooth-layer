@@ -11,3 +11,8 @@ export 'src/transport/fake_zenith_transport.dart';
 export 'src/transport/flutter_reactive_ble_transport.dart';
 export 'src/transport/zenith_scan_strategy.dart';
 export 'src/transport/zenith_transport.dart';
+export 'src/virtual/zenith_glasses_simulator_view.dart';
+export 'src/virtual/zenith_nav_icon_names.dart';
+export 'src/virtual/zenith_virtual_glasses.dart';
+export 'src/virtual/zenith_virtual_layout.dart';
+export 'src/virtual/zenith_virtual_state.dart';
