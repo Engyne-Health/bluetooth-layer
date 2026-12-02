@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.1
+
+- **Probe app: Gauges tab** for finding the dashboard field-ID mapping on real glasses (the page's `0x02/0x02`
+  "field mapping table" is not published). Switch to Gauge mode / back to Default, show both gauges, send chosen IDs and
+  float values to the left and right gauge (decimal or `0x..` IDs, speed/power, HR/cadence and distance/altitude
+  presets), a **sweep** that steps one gauge through a range of IDs (default `0x00`-`0x14`, every 3 s, minimum 0.5 s,
+  pause/resume/stop and prev/next) with the current ID shown large and each step noted in the frame log, and a result
+  grid ("what did ID n show on the left / right gauge") saved on the phone with a Copy button.
+- `GaugeSweep` (probe app helper, with tests): the sweep sequencing as a pure class driven by `Timer.periodic`.
+- Simulator viewer labels each gauge with the activity-field name for its ID (speed, power, ...) as a *guessed*
+  mapping, noted in the page footer.
+- `docs/probe-checklist.md` section H: exact gauge steps and a blank results table.
+
 ## 0.5.0
 
 - **UI modes in the web simulator.** The viewer draws all three modes from `state.uiMode`: 0 Default / Standard (as

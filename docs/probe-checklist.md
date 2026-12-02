@@ -190,6 +190,39 @@ Device and phone under test: ____________________  Firmware (Device tab): ______
 
 ---
 
+## H. Dashboard field IDs / gauge mode (Gauges tab)
+
+The `0x02/0x02` command sends two (field ID, float) pairs to the left and right gauges, and the page says the IDs
+"refer to the field mapping table", which is not published. Until this is settled the app does not use Gauge mode.
+
+- **Steps:**
+  1. Connect (Device tab), open the **Gauges** tab. Tap **Switch to Gauge mode (1)**. Do the two gauges appear? If not,
+     tap **Show both gauges (0x01/0x04)**. Note what you see with no data sent.
+  2. Section 2: send the presets (speed / power, HR / cadence, distance / altitude). Note which gauge moved, what label
+     it shows (if any) and the number it displays.
+  3. Section 3: **sweep** the LEFT gauge from `0x00` to `0x14` (the default), value 25.0, every 3 s. The big number
+     is the ID currently on the lens. For each ID type what the gauge showed in section 4 ("nothing", "speed", "no
+     gauge but the label changed" ...). Then sweep the RIGHT gauge and repeat; the two may use different tables.
+  4. Pause on an ID that shows something and send 25.0 then 90.0 (section 2). Which unit and scale does it read (km/h,
+     m/s, W, %, mph)? What range does the gauge dial cover? Does a value above the range clamp?
+  5. Try IDs above `0x14` (set the range to `0x15` - `0x40`) if the first sweep found nothing.
+  6. Does the gauge need a field name sent anywhere, or does the ID alone label it? Does the unit system setting
+     (Device tab, Unit system) change the displayed unit?
+  7. **Copy results** (section 4) and paste the table below.
+- **Result:** Gauge mode shows gauges without data? ☐ · need display-status bits? ☐ · IDs that did something (left):
+  ______________ (right): ______________ · float scale: ______________ · gauge range: ______________ ·
+  unit follows unit-system setting? ☐ · notes: ______________________________
+
+| ID (hex) | Left gauge showed | Right gauge showed |
+|---|---|---|
+| | | |
+| | | |
+
+- **Decision:** the app sends speed to the ____ gauge with ID ____ and power to the ____ gauge with ID ____; unit
+  conversion needed: ______________
+
+---
+
 ## Summary of decisions to carry back to the plan
 
 | Item | Decision |
@@ -205,3 +238,4 @@ Device and phone under test: ____________________  Firmware (Device tab): ______
 | Button events available | |
 | Off-route treatment | |
 | Activation needed in the Cybersight app first? | |
+| Gauge field IDs and float scale (section H) | |

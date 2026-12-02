@@ -86,7 +86,8 @@
   Draws what the app sent into a 640 x 480 layout for the active UI mode (Default, Gauge or Minimal). Module sizes
   come from the protocol page; their positions in each mode are invented (a layout the app sets with 0x09 replaces
   them), Minimal's large field and turn banner are a guess at the mode, and the turn icons are generic glyphs. It
-  does not show how the real glasses render it.
+  does not show how the real glasses render it. Gauge labels use the activity field names for the same ID (a guessed
+  mapping: the page's dashboard field table is missing).
 </div>
 
 <script>
@@ -99,6 +100,15 @@ const MODULES = {
   0x0F: [266, 100], 0x10: [150, 100], 0x11: [150, 100],
 };
 const NAV_W = 130, NAV_H = 80;
+// The dashboard field-ID table (0x02/0x02) is missing from the page, so gauges are labelled with the page's
+// ACTIVITY field names for the same ID: a guess, to be replaced once the real glasses (probe app, Gauges tab) say
+// what each ID is.
+const GUESSED_FIELD_NAMES = {
+  0x00: 'empty', 0x01: 'duration', 0x02: 'distance', 0x03: 'speed', 0x04: 'cadence', 0x05: 'heart rate',
+  0x06: 'power', 0x07: 'altitude & climb', 0x08: 'calories', 0x09: 'slope', 0x0A: 'incline',
+  0x0B: 'acceleration', 0x0C: 'heading',
+};
+function guessedFieldName(id) { return GUESSED_FIELD_NAMES[id] || 'ID ' + id; }
 const POPUP_LIFE = 5000, POPUP_FADE = 1000;
 // The page names the modes twice: Default/Gauge/Minimal when setting (0x01/0x06) and Standard/Dashboard/Focus when
 // reading (0x00/0x07). Both are shown.
@@ -446,7 +456,7 @@ function gauge(id, value, p, moduleId) {
   box(p.x, p.y, w, h);
   ctx.textAlign = 'center';
   const none = id == null;
-  fitText(none ? 'no field' : 'field ' + id, p.x + w / 2, p.y + 38, w - 12, 16, '400', C.muted);
+  fitText(none ? 'no field' : guessedFieldName(id) + ' (' + id + ')', p.x + w / 2, p.y + 38, w - 12, 16, '400', C.muted);
   fitText(none ? '--' : Number(value).toFixed(1), p.x + w / 2, p.y + 66, w - 12, 28, '700', C.text);
   ctx.textAlign = 'left';
 }

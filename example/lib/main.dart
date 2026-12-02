@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'probe_controller.dart';
 import 'screens/commands_screen.dart';
 import 'screens/device_screen.dart';
+import 'screens/gauges_screen.dart';
 import 'screens/log_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/scan_screen.dart';
@@ -34,6 +35,7 @@ class _ProbeAppState extends State<ProbeApp> {
       ScanScreen(controller: controller, onUse: () => setState(() => tab = 1)),
       DeviceScreen(controller: controller),
       CommandsScreen(controller: controller),
+      GaugesScreen(controller: controller),
       LogScreen(controller: controller),
       NotesScreen(controller: controller),
       const SimulatorScreen(),
@@ -56,6 +58,7 @@ class _ProbeAppState extends State<ProbeApp> {
             NavigationDestination(icon: Icon(Icons.bluetooth_searching), label: 'Scan'),
             NavigationDestination(icon: Icon(Icons.link), label: 'Device'),
             NavigationDestination(icon: Icon(Icons.terminal), label: 'Commands'),
+            NavigationDestination(icon: Icon(Icons.speed), label: 'Gauges'),
             NavigationDestination(icon: Icon(Icons.list_alt), label: 'Log'),
             NavigationDestination(icon: Icon(Icons.edit_note), label: 'Notes'),
             NavigationDestination(icon: Icon(Icons.smart_display), label: 'Simulator'),

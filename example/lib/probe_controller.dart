@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -25,6 +26,7 @@ class LogEntry {
 /// Everything the probe screens share: the BLE transport, the client, the scan list, the log and the settings.
 class ProbeController extends ChangeNotifier {
   static const _notesKey = 'probe_notes';
+  static const _gaugeResultsKey = 'probe_gauge_results';
   static const _maxLog = 3000;
 
   final FlutterReactiveBleTransport transport = FlutterReactiveBleTransport();
@@ -54,9 +56,14 @@ class ProbeController extends ChangeNotifier {
   String notes = '';
   Timer? _notesSave;
 
+  /// What each dashboard field ID showed on the gauges, typed by the tester on the Gauges tab: ID -> (left, right).
+  final Map<int, ({String left, String right})> gaugeResults = {};
+  Timer? _gaugeSave;
+
   ProbeController() {
     _buildClient();
     unawaited(_loadNotes());
+    unawaited(_loadGaugeResults());
   }
 
   void setStrategy(ZenithScanStrategy value) {
@@ -236,8 +243,56 @@ class ProbeController extends ChangeNotifier {
     });
   }
 
+  // ---- Gauge results -----------------------------------------------------------------------------------------
+
+  Future<void> _loadGaugeResults() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_gaugeResultsKey);
+      if (raw == null) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      decoded.forEach((id, v) {
+        final m = v as Map<String, dynamic>;
+        final key = int.tryParse(id);
+        if (key != null) gaugeResults[key] = (left: (m['l'] ?? '') as String, right: (m['r'] ?? '') as String);
+      });
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Record what field [id] showed on the [left] / [right] gauge (empty strings clear it). Saved on the phone.
+  void setGaugeResult(int id, {String? left, String? right}) {
+    final old = gaugeResults[id] ?? (left: '', right: '');
+    final next = (left: left ?? old.left, right: right ?? old.right);
+    if (next.left.isEmpty && next.right.isEmpty) {
+      gaugeResults.remove(id);
+    } else {
+      gaugeResults[id] = next;
+    }
+    _gaugeSave?.cancel();
+    _gaugeSave = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final json = {for (final e in gaugeResults.entries) '${e.key}': {'l': e.value.left, 'r': e.value.right}};
+        await prefs.setString(_gaugeResultsKey, jsonEncode(json));
+      } catch (_) {}
+    });
+  }
+
+  /// The results as a plain-text table, for pasting into the probe checklist.
+  String gaugeResultsText() {
+    final ids = gaugeResults.keys.toList()..sort();
+    final b = StringBuffer('ID (hex) | left gauge | right gauge\n');
+    for (final id in ids) {
+      final r = gaugeResults[id]!;
+      b.writeln('$id (0x${id.toRadixString(16).padLeft(2, '0')}) | ${r.left} | ${r.right}');
+    }
+    return b.toString();
+  }
+
   @override
   void dispose() {
+    _gaugeSave?.cancel();
     _scanSub?.cancel();
     _stateSub?.cancel();
     _infoSub?.cancel();
