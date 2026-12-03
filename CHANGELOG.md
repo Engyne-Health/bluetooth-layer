@@ -9,6 +9,11 @@
   byte orders; new `zenithIsAdvertisedName` accepts `C01` or any name starting `Zenith`. Before this, strategy b (what
   Engyne uses) found nothing; only the MAC-prefix strategy found the unit (`50:C0:F0:EC:D3:94`, manufacturer data
   `50 C0 F0 EC D3 94 43 32 31`, connectable).
+- **Probe: Ride demo (Commands tab):** one tap starts an activity and feeds the glasses what Engyne sends at the start of
+  a ride (activity started, four ride fields, navigation start, route, route text, position text, a turn), then one
+  frame a second (field values, route progress, turns, a time resync every 15 s) until Stop. Spaced to respect the
+  500 ms field floor.
+
 
 ## 0.7.0
 

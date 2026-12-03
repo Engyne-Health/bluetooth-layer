@@ -5,6 +5,7 @@ import 'package:zenith_sdk/zenith_sdk.dart';
 
 import '../nav_icon_names.dart';
 import '../probe_controller.dart';
+import 'ride_demo_card.dart';
 
 /// One tap, one frame: every button here sends exactly one command with no coalescing and no rate floor, so the
 /// log shows what was sent and the glasses' reaction can be matched to it.
@@ -133,6 +134,7 @@ class _CommandsScreenState extends State<CommandsScreen> {
               color: Theme.of(context).colorScheme.errorContainer,
               child: const Padding(padding: EdgeInsets.all(12), child: Text('Not connected: commands are not sent. Connect on the Device tab.')),
             ),
+          RideDemoCard(controller: c),
           _section('Options', [
             SwitchListTile(
               dense: true,
