@@ -25,8 +25,22 @@ String zenithNormaliseUuid(String uuid) => uuid.toLowerCase().replaceAll(RegExp(
 bool zenithIsServiceUuid(String uuid, {bool allow16Bit = true}) {
   final n = zenithNormaliseUuid(uuid);
   if (n == zenithNormaliseUuid(ZenithProtocol.serviceUuid)) return true;
-  return allow16Bit && n == ZenithProtocol.advertisedUuid16.toRadixString(16);
+  if (!allow16Bit) return false;
+  // A 16-bit UUID arrives short ("e48f") or expanded onto the Bluetooth base UUID ("0000e48f-0000-1000-8000-
+  // 00805f9b34fb"), and a real unit sends the bytes the other way round to the page.
+  const baseSuffix = '00001000800000805f9b34fb';
+  final short = n.length == 4
+      ? n
+      : (n.length == 32 && n.startsWith('0000') && n.endsWith(baseSuffix) ? n.substring(4, 8) : null);
+  if (short == null) return false;
+  String hex(int v) => v.toRadixString(16).padLeft(4, '0');
+  return short == hex(ZenithProtocol.advertisedUuid16) || short == hex(ZenithProtocol.advertisedUuid16Swapped);
 }
+
+/// True when [name] is the page's `C01` or starts with `Zenith` (a real unit shows "Zenith Pro").
+bool zenithIsAdvertisedName(String name) =>
+    name == ZenithProtocol.advertisedName ||
+    name.toLowerCase().startsWith(ZenithProtocol.advertisedNamePrefix.toLowerCase());
 
 /// True when [macOrId] is a MAC address starting with the Zenith OUI `50:C0:F0` (any case, `:` or `-` separators).
 bool zenithMacHasOui(String macOrId) {
@@ -62,7 +76,7 @@ bool zenithScanMatches(ZenithScanStrategy strategy, ZenithScanResult result) {
     case ZenithScanStrategy.serviceUuid:
       return result.serviceUuids.any((u) => zenithIsServiceUuid(u, allow16Bit: false));
     case ZenithScanStrategy.nameOrUuid16:
-      return result.name == ZenithProtocol.advertisedName || result.serviceUuids.any(zenithIsServiceUuid);
+      return zenithIsAdvertisedName(result.name) || result.serviceUuids.any(zenithIsServiceUuid);
     case ZenithScanStrategy.macPrefix:
       return zenithMacHasOui(result.id) || zenithManufacturerDataHasOui(result.manufacturerData);
   }

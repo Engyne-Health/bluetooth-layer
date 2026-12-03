@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+- **Scan matcher fixed from the first real unit (probe, 2026-12-03):** the glasses advertise the name `Zenith Pro`
+  (not `C01`) and the 16-bit UUID as `0xE48F`, the page's `0x8FE4` with the bytes the other way round. Android also
+  reports a short UUID expanded onto the Bluetooth base UUID (`0000e48f-0000-1000-8000-00805f9b34fb`), which the old
+  `8fe4` string compare could never match. `zenithIsServiceUuid` now accepts the short and expanded forms in both
+  byte orders; new `zenithIsAdvertisedName` accepts `C01` or any name starting `Zenith`. Before this, strategy b (what
+  Engyne uses) found nothing; only the MAC-prefix strategy found the unit (`50:C0:F0:EC:D3:94`, manufacturer data
+  `50 C0 F0 EC D3 94 43 32 31`, connectable).
+
 ## 0.7.0
 
 - **Simulator redrawn like the vendor's own app:** green outlines and text over a background photo, in the Default

@@ -31,6 +31,22 @@ void main() {
       expect(zenithIsServiceUuid('8fe4', allow16Bit: false), isFalse);
     });
 
+    test('accepts what a real unit advertises: swapped bytes, short or expanded onto the base UUID', () {
+      expect(zenithIsServiceUuid('e48f'), isTrue);
+      expect(zenithIsServiceUuid('0000e48f-0000-1000-8000-00805f9b34fb'), isTrue);
+      expect(zenithIsServiceUuid('00008fe4-0000-1000-8000-00805f9b34fb'), isTrue);
+      expect(zenithIsServiceUuid('0000e48f-0000-1000-8000-00805f9b34fb', allow16Bit: false), isFalse);
+      expect(zenithIsServiceUuid('0000fe78-0000-1000-8000-00805f9b34fb'), isFalse);
+    });
+
+    test('names: C01 or anything starting Zenith', () {
+      expect(zenithIsAdvertisedName('C01'), isTrue);
+      expect(zenithIsAdvertisedName('Zenith Pro'), isTrue);
+      expect(zenithIsAdvertisedName('zenith'), isTrue);
+      expect(zenithIsAdvertisedName('ENVY Photo 6200 series'), isFalse);
+      expect(zenithIsAdvertisedName(''), isFalse);
+    });
+
     test('rejects other UUIDs', () {
       expect(zenithIsServiceUuid('180d'), isFalse);
       expect(zenithIsServiceUuid('8fe4e988-0824-8b2c-2e59-22c7287395c3'), isFalse);

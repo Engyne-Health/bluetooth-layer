@@ -8,7 +8,15 @@ abstract final class ZenithProtocol {
 
   /// The advertisement carries only the first two bytes of the service UUID.
   static const int advertisedUuid16 = 0x8FE4;
+
+  /// What a real unit advertises (probe, 2026-12-03): the same two bytes read the other way round, `0xE48F`, so a
+  /// scanner must accept both. Android shows it expanded as `0000e48f-0000-1000-8000-00805f9b34fb`.
+  static const int advertisedUuid16Swapped = 0xE48F;
+
+  /// The page says `C01`; a real unit advertises `Zenith Pro`. Accept the exact page name or any name starting
+  /// [advertisedNamePrefix] (case-insensitive).
   static const String advertisedName = 'C01';
+  static const String advertisedNamePrefix = 'Zenith';
   static const List<int> macOui = [0x50, 0xC0, 0xF0];
 
   static const int protocolId = 0xE987;
