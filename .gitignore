@@ -7,3 +7,6 @@ coverage/
 .idea/
 .flutter-plugins
 .flutter-plugins-dependencies
+
+# BLE explorer run logs
+tool/ble_explorer_*.log
