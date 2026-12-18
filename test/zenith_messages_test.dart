@@ -321,8 +321,8 @@ void main() {
     });
 
     test('modules and header constants', () {
-      expect(ZenithModules.values, hasLength(18));
-      expect(ZenithModules.values.map((m) => m.id), [for (var i = 0; i <= 0x11; i++) i]);
+      expect(ZenithModules.values, hasLength(19));
+      expect(ZenithModules.values.map((m) => m.id), [for (var i = 0; i <= 0x12; i++) i]);
       expect(ZenithModules.track.width, 150);
       expect(ZenithProtocol.protocolId, 0xE987);
       expect(ZenithProtocol.headerSize, 8);

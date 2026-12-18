@@ -185,6 +185,10 @@ abstract final class ZenithModules {
   static const leftGauge = ZenithModule(0x10, 'Left Gauge', 150, 100);
   static const rightGauge = ZenithModule(0x11, 'Right Gauge', 150, 100);
 
+  /// The Zenith Pro's route map. Not in the protocol page's table: the ID is what the Cybersight app writes to move it
+  /// (seen in a Bluetooth capture), and the size is the page's 130 x 80 navigation area.
+  static const map = ZenithModule(0x12, 'Map', 130, 80);
+
   static const List<ZenithModule> values = [
     lowBattery,
     ride1,
@@ -204,6 +208,7 @@ abstract final class ZenithModules {
     navigation,
     leftGauge,
     rightGauge,
+    map,
   ];
 }
 

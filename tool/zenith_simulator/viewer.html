@@ -105,6 +105,7 @@ const MODULES = {
   0x05: [100, 45],  0x06: [400, 38],  0x07: [24, 272], 0x08: [250, 80], 0x09: [74, 36],
   0x0A: [22, 220],  0x0B: [220, 36],  0x0C: [640, 164], 0x0D: [27, 27], 0x0E: [150, 120],
   0x0F: [266, 100], 0x10: [150, 100], 0x11: [150, 100],
+  0x12: [130, 80], // Zenith Pro route map (not in the page's table; the ID the Cybersight app writes)
 };
 const NAV_W = 130, NAV_H = 80;
 // The dashboard field-ID table (0x02/0x02) is missing from the page, so gauges are labelled with the page's
@@ -516,6 +517,15 @@ function trackModule(s, p) {
   if (s.routeText) fitText(s.routeText, p.x + 8, p.y + h - 8, w - 16, 18, '700', C.text);
 }
 
+// Map (130 x 80, Zenith Pro): the route with the passed section, and the route info text along its bottom.
+function mapModule(s, p) {
+  if (!s.navActive && !s.routePoints.length && !s.routeText) return;
+  const [w, h] = MODULES[0x12];
+  box(p.x, p.y, w, h);
+  routeLine(s, p.x, p.y);
+  if (s.routeText) fitText(s.routeText, p.x + 4, p.y + h - 6, w - 8, 14, '700', C.text);
+}
+
 function glyphFor(name) {
   if (!name) return { ch: '?', deg: 0 };
   if (name.indexOf('uturn') >= 0 || name.indexOf('Uturn') >= 0) return { ch: '↶', deg: 0 };
@@ -656,7 +666,10 @@ function drawStandard(s, now, withGauges) {
   { const p = placement(s, 0x07); if (p.visible) indicatorBar(s, p); }
   { const p = placement(s, 0x0F); if (p.visible) navModule(s, p); }
   { const p = placement(s, 0x09); if (p.visible) directionPrompt(s, p); }
-  { const p = placement(s, 0x0E); if (p.visible) trackModule(s, p); }
+  // The Pro's map (0x12) replaces the Track box when the app has placed it.
+  const mapP = placement(s, 0x12);
+  if (mapP.visible) mapModule(s, mapP);
+  else { const p = placement(s, 0x0E); if (p.visible) trackModule(s, p); }
   if (withGauges) {
     const d = s.dashboard;
     const l = placement(s, 0x10);

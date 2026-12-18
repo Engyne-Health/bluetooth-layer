@@ -30,6 +30,9 @@ abstract final class ZenithVirtualLayout {
     0x0F: ZenithModulePlacement(0x0F, true, 19, 42), // Navigation 266x100 (measured)
     0x10: ZenithModulePlacement(0x10, true, 19, 300), // Left Gauge 150x100 (invented)
     0x11: ZenithModulePlacement(0x11, true, 471, 300), // Right Gauge 150x100 (invented)
+    // Zenith Pro route map 130x80. Hidden until the app places it (it replaces the Track box on a Pro); the position
+    // is where Cybersight's app puts it.
+    0x12: ZenithModulePlacement(0x12, false, 504, 8),
   };
 
   /// Where [moduleId] is in [state]: the app's override for the current UI mode if there is one, else the default.
